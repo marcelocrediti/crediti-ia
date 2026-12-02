@@ -67,7 +67,7 @@ export function drawSimulationPdf(doc,s,{empresa,logo,brl,fmtDate}){
   text(String(s.prazo)+' '+(Number(s.prazo)===1?'parcela mensal':'parcelas mensais'),M+cardW+30,y+60,17,green,true);
   y+=99;room(42);text('Condições da simulação',M,y,13,green,true);y+=18;
   const percentage=n=>Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'% a.m.';
-  const rows=[['Primeiro vencimento',fmtDate(s.dataPrimeira)],['Último vencimento',fmtDate(s.dataUltima)],...(s.dataBaseCalculo?[['Data-base da liberação',fmtDate(s.dataBaseCalculo)],['Dias até a primeira parcela',String(s.diasAtePrimeira)]]:[]),['Taxa de juros',percentage(s.taxa)],['Custo Efetivo Total (CET)',percentage(s.cet)]];
+  const rows=[['Primeiro vencimento',fmtDate(s.dataPrimeira)],['Último vencimento',fmtDate(s.dataUltima)],...(s.emissaoSimulacao?[['Data de emissão da simulação',fmtDate(s.emissaoSimulacao.data)],['Dias até a primeira parcela',String(s.emissaoSimulacao.dias)]]:s.dataBaseCalculo?[['Data-base da liberação',fmtDate(s.dataBaseCalculo)],['Dias até a primeira parcela',String(s.diasAtePrimeira)]]:[]),['Taxa de juros',percentage(s.taxa)],['Custo Efetivo Total (CET)',percentage(s.cet)]];
   rows.forEach(([label,value],i)=>{room(25);if(i%2===0)box(M,y-11,C,25,white,3);text(label,M+10,y+5,9.5,muted);text(value,M+C*0.61,y+5,10,ink,true);y+=25;});
   y+=8;room(52);box(M,y,C,48,green,9);text('TOTAL A PAGAR (ESTIMADO)',M+15,y+28,9,white,true);
   const total=brl(s.parcela*s.prazo),size=fit(total,C*0.45-20,20);doc.setFontSize(size);const totalW=doc.getTextWidth(total);text(total,W-M-15-totalW,y+31,size,gold,true);y+=64;
