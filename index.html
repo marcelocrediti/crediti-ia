@@ -1697,42 +1697,8 @@ async function gerarPDFSimulacao(id, compartilhar = false, simulacao = null){
     if(!window.jspdf){ throw new Error('Biblioteca de PDF não carregou (sem internet ou bloqueada).'); }
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({unit:'pt', format:'a4'});
-    const pageW = doc.internal.pageSize.getWidth();
-    let y = 40;
-    try{ doc.addImage(LOGO_DATAURL, 'JPEG', 40, y-10, 46, 46); }catch(e){}
-    doc.setFont('helvetica','bold'); doc.setFontSize(14);
-    doc.text(EMPRESA.nome, 96, y+8);
-    doc.setFont('helvetica','normal'); doc.setFontSize(9);
-    doc.text(`${EMPRESA.endereco} - CEP ${EMPRESA.cep}`, 96, y+22);
-    doc.text(`Telefone: ${EMPRESA.telefone}`, 96, y+34);
-    y += 60;
-    doc.setDrawColor(230,190,20); doc.setLineWidth(1.4);
-    doc.line(40, y, pageW-40, y); y += 26;
-    doc.setFont('helvetica','bold'); doc.setFontSize(13);
-    doc.text('SIMULAÇÃO DE CRÉDITO CDC CREDITI', 40, y); y += 24;
-    doc.setFont('helvetica','normal'); doc.setFontSize(10.5);
-    const linhas = [
-      ['Cliente', s.cliente],
-      ['Valor do crédito', brl(s.valor)],
-      ['Prazo', s.prazo + ' parcelas mensais'],
-      ['Valor da parcela', brl(s.parcela)],
-      ['Data da 1ª parcela', fmtDate(s.dataPrimeira)],
-      ['Data da última parcela', fmtDate(s.dataUltima)],
-      ...(s.dataBaseCalculo ? [['Data-base da liberação', fmtDate(s.dataBaseCalculo)], ['Dias até a 1ª parcela', String(s.diasAtePrimeira)]] : []),
-      ['Taxa de juros', s.taxa + '% a.m.'],
-      ['CET', (s.cet||0).toFixed(2) + '% a.m.'],
-      ['Total a pagar (estimado)', brl(s.parcela*s.prazo)],
-    ];
-    linhas.forEach(([k,v])=>{
-      doc.setFont('helvetica','bold'); doc.text(k+':', 40, y);
-      doc.setFont('helvetica','normal'); doc.text(String(v), 220, y);
-      y += 18;
-    });
-    y += 12;
-    doc.setFont('helvetica','italic'); doc.setFontSize(9);
-    const aviso = 'Esta é apenas uma simulação informativa e ainda não representa uma contratação. As condições estão sujeitas à análise de crédito do banco/instituição financeira parceira e podem ser alteradas após a avaliação cadastral.';
-    const avisoLines = doc.splitTextToSize(aviso, pageW-80);
-    doc.text(avisoLines, 40, y);
+    const {drawSimulationPdf}=await import('./cdc-simulation-pdf.mjs?v=20261202-design-v18');
+    drawSimulationPdf(doc,s,{empresa:EMPRESA,logo:LOGO_DATAURL,brl,fmtDate});
     const filename = `Simulacao_CDC_Crediti_${(s.cliente||'cliente').replace(/[^\p{L}\p{N}_-]+/gu,'_')}.pdf`;
     if(compartilhar && navigator.share && navigator.canShare && typeof File !== 'undefined'){
       const arquivo = new File([doc.output('blob')], filename, {type:'application/pdf'});
