@@ -601,7 +601,7 @@ async function criarLinkCDC(s){
       if(s.analiseCdc.snapshot!==await creditSnapshot(s,createReviewContext({db,auth:firebase.auth()})))throw new Error('Os dados da avaliação mudaram. Clique em Confirmar aprovação para atualizar antes de finalizar.');
     }
   }
-  const {ensureSignatureLink}=await import('./cdc-signature.mjs?v=20261120-aviso-v16');
+  const {ensureSignatureLink}=await import('./cdc-signature.mjs?v=20261202-data-v19');
   return ensureSignatureLink({db,fb:firebase,sim:s,uid:firebase.auth().currentUser.uid});
 }
 const signatureRequests=new Map();
@@ -626,7 +626,7 @@ window.copiarLinkAssinatura=async function(button){
 };
 async function saveSim(sim){
   if(getRoute().view==='cliente' && /^[a-f0-9]{64}$/.test(sim.id)){
-    const {signatureAcceptance}=await import('./cdc-signature.mjs?v=20261120-aviso-v16');
+    const {signatureAcceptance}=await import('./cdc-signature.mjs?v=20261202-data-v19');
     await db.collection('assinaturasCDC').doc(sim.id).update({aceite:signatureAcceptance(sim.aceite),assinadoEm:firebase.firestore.FieldValue.serverTimestamp()});
     return true;
   }
@@ -635,7 +635,7 @@ async function saveSim(sim){
     return true;
   }
   try{
-    const {signatureProposalChanged}=await import('./cdc-signature.mjs?v=20261120-aviso-v16');
+    const {signatureProposalChanged}=await import('./cdc-signature.mjs?v=20261202-data-v19');
     const previous=await db.collection('simulacoes').doc(sim.id).get();
     if(previous.exists && previous.data().linkPreanalise){
       const before=previous.data();
@@ -675,7 +675,7 @@ async function saveSim(sim){
 }
 async function loadSim(id){
   if(getRoute().view==='cliente' && /^[a-f0-9]{64}$/.test(id)){
-    const {readPublicSignature}=await import('./cdc-signature.mjs?v=20261120-aviso-v16');
+    const {readPublicSignature}=await import('./cdc-signature.mjs?v=20261202-data-v19');
     return readPublicSignature({projectId:firebaseConfig.projectId,token:id});
   }
   if(!firebaseOk){
@@ -1473,7 +1473,6 @@ window.editarSimulacaoInline = async function(id){
   const s = await loadSim(id);
   if(!s) return;
   let calculoEditado = null;
-  const dataBase = s.dataBaseCalculo || hojeFortalezaIso(s.criadoEm || Date.now());
   const opcoesPrazo = Array.from({length: CONFIG.prazoMax-CONFIG.prazoMin+1}, (_,i)=>i+CONFIG.prazoMin)
     .map(n=>`<option value="${n}" ${n===s.prazo?'selected':''}>${n}x</option>`).join('');
   document.getElementById('detalhe').innerHTML = `
@@ -1532,7 +1531,7 @@ window.editarSimulacaoInline = async function(id){
       const taxa = Number(document.getElementById('ei-taxa').value);
       const data1 = document.getElementById('ei-data1').value;
       if(!entrada || !prazo || !data1) throw new Error('Preencha valor, prazo e data da 1ª parcela.');
-      const calculo = calcularCdcPorDatas(entrada, taxa, prazo, dataBase, data1, modoCalculo);
+      const calculo = calcularCdcPorDatas(entrada, taxa, prazo, hojeFortalezaIso(), data1, modoCalculo);
       const valor = calculo.valorLiberado;
       const retorno = arredondarCentavos(calculo.totalPagar-valor);
       calculoEditado = {valor, prazo, taxa, data1, calculo};
@@ -1540,6 +1539,8 @@ window.editarSimulacaoInline = async function(id){
         <div class="result-box" style="margin-top:14px;">
           <div class="kv"><span>Valor liberado ao cliente</span><b>${brl(valor)}</b></div>
           <div class="kv"><span>Parcela mensal</span><b>${brl(calculo.parcela)}</b></div>
+          <div class="kv"><span>Data-base desta edição</span><b>${fmtDate(calculo.dataBaseCalculo)}</b></div>
+          <div class="kv"><span>Dias até a 1ª parcela</span><b>${calculo.diasAtePrimeira} dias</b></div>
           <div class="kv"><span>Última parcela</span><b>${fmtDate(calculo.dataUltima)}</b></div>
           <div class="kv"><span>Total a pagar</span><b>${brl(calculo.totalPagar)}</b></div>
           <div class="kv"><span>Retorno bruto da Crediti (interno)</span><b>${brl(retorno)}</b></div>
@@ -1553,6 +1554,9 @@ window.editarSimulacaoInline = async function(id){
   document.getElementById('btn-salvar-inline').onclick = async ()=>{
     const btn = document.getElementById('btn-salvar-inline');
     if(!calculoEditado){ toast('Recalcule a simulação antes de salvar.'); return; }
+    if(calculoEditado.calculo.dataBaseCalculo !== hojeFortalezaIso()){
+      invalidarCalculo();toast('A data mudou. Recalcule a simulação para usar a data de hoje antes de salvar.');return;
+    }
     btn.disabled = true; btn.textContent = 'Salvando...';
     try{
       const {valor, prazo, taxa, data1, calculo} = calculoEditado;
@@ -1560,6 +1564,7 @@ window.editarSimulacaoInline = async function(id){
       s.valor = valor; s.prazo = prazo; s.taxa = taxa; s.cet = taxa;
       s.dataPrimeira = data1;
       Object.assign(s, calculo);
+      s.atualizadoEm = Date.now();
       s.cetAnual = (Math.pow(1+taxa/100,12)-1)*100;
       if(jaEstavaAssinado){
         s.aceite = null;
