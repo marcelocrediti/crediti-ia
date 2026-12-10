@@ -32,7 +32,7 @@ export function evaluateCredit({q, parcela, valor, history=[], contracts=[], doc
   for(const d of documents){
     if(d.manual===true)continue;
     if(d.legibilidade!=='legivel'&&d.consecutivos>=2) pending.push('Leitura automática inconclusiva: '+d.label+'. O leitor não confirmou a legibilidade em duas tentativas. Confira o anexo manualmente; isso não gera recusa automática.');
-    else if(d.legibilidade!=='legivel') pending.push('Documento '+(d.legibilidade==='ilegivel'?'ilegível':'com leitura inconclusiva')+': '+d.label+'. Envie uma cópia completa e legível. A leitura não foi suficiente para confirmar os dados.');
+    else if(d.legibilidade!=='legivel') pending.push('Documento '+(d.legibilidade==='ilegivel'?'ilegível':'com leitura inconclusiva')+': '+d.label+'. Abra o anexo e registre a conferência manual se os dados estiverem legíveis. A leitura automática não foi suficiente para confirmar os dados.');
     else if(!d.confirmado) pending.push('Conferência documental: '+d.label+'. Falta a confirmação do administrador.');
   }
   if(!q.documentosConferidos) pending.push('Confirme os documentos obrigatórios e os valores extraídos.');
@@ -87,7 +87,7 @@ export function statementCoverage(readDocs,today){
 }
 export function documentFindings({q,cliente,cpf,readDocs,today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Fortaleza'})}){
   const pending=[],notes=[];
-  for(const x of readDocs)if(!x.manual&&(x.d.conflitoCpf||x.d.conflitoNome))pending.push('Titulares diferentes entre páginas de '+x.label+'. Confira o arquivo antes de prosseguir.');
+  for(const x of readDocs)if(!x.manual){if(x.d.titularesDistintosConfirmados)pending.push('A conferência conjunta encontrou indícios de titulares diferentes em '+x.label+'. Abra o arquivo e confira os campos do titular.');else if(x.d.conferenciaTitularInconclusiva||x.d.conflitoCpf||x.d.conflitoNome)pending.push('A leitura não concluiu a comparação entre as páginas de '+x.label+'. Isso não confirma titulares diferentes. Abra o anexo e registre a conferência manual.');}
   // Keep each income page's actual month/range; do not invent continuous coverage.
   readDocs=readDocs.flatMap(x=>!x.manual&&x.key==='comprovanteRenda'&&x.d.documentosPaginas?.length?x.d.documentosPaginas.filter(d=>['renda','conta'].includes(d.tipo)).map((d,i)=>({...x,d,label:x.label+' (página '+(x.d.documentosPaginas.indexOf(d)+1)+')'})).concat(x.d.documentosPaginas.some(d=>['renda','conta'].includes(d.tipo))?[]:[x]):[x]);
   const expected={rgFrente:'identidade',cpfFrente:'cpf',comprovanteResidencia:'residencia',comprovanteRenda:'renda'};

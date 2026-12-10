@@ -101,5 +101,7 @@ const oldId=doc('rgFrente','identidade',{tipoIdentidade:'rg',dataDocumento:'1989
 assert.deepEqual(check([oldId,home,bank]).pending,[]);
 const pages=[{...bank.d,subtipo:'extrato_bancario',competencias:['2026-09']},{...bank.d,subtipo:'extrato_bancario',competencias:['2026-10']}];
 assert.deepEqual(check([oldId,home,{...bank,d:{...pages[0],documentosPaginas:pages}}]).pending,[]);
-assert(check([{...oldId,d:{...oldId.d,conflitoCpf:true}},home,bank]).pending.some(x=>x.includes('Titulares diferentes')));
+assert(check([{...oldId,d:{...oldId.d,titularesDistintosConfirmados:true}},home,bank]).pending.some(x=>x.includes('titulares diferentes')));
 console.log('PASS: 37-year-old RG allowed, all statement page months included, conflicts remain visible');
+
+assert(!check([{...oldId,d:{...oldId.d,conflitoNome:true}},home,bank]).pending.some(x=>x.startsWith('Titulares diferentes')));
