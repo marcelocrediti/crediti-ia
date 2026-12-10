@@ -1350,7 +1350,8 @@ window.abrirDetalhe = async function(id){
       <div class="step-title">Dados do cliente</div>
       <div class="kv"><span>CPF</span><b>${formatCpf(s.dadosCliente.cpf)||'-'}</b></div>
       <div class="kv"><span>Telefone</span><b>${formatTelefone(s.dadosCliente.telefone)||'-'}</b></div>
-      <div class="kv"><span>Chave Pix</span><b>${s.dadosCliente.pix||'-'}</b></div>
+      <div class="kv"><span>Tipo da chave Pix</span><b>${({aleatoria:'Chave aleatória',cpf:'CPF',email:'E-mail',telefone:'Telefone'})[s.dadosCliente.pixTipo]||'Não informado'}</b></div>
+      <div class="kv"><span>Chave Pix</span><b>${String(s.dadosCliente.pix||'-').replace(/&/g,'&amp;').replace(/</g,'&lt;')}</b></div>
     </div>` : '';
 
   // Documentos do cliente (RG/CPF) — só liberados depois que o cliente assina a CCB
@@ -1887,7 +1888,15 @@ async function viewContratar(id){
       <div><label>UF</label><input type="text" id="dc-uf" value="${(d.enderecoEstruturado&&d.enderecoEstruturado.uf)||''}" maxlength="2" style="text-transform:uppercase;"></div>
     </div>
 
-    ${isDecimoTerceiro(s)||s.aceite?`<label style="margin-top:18px;">Chave Pix para recebimento do valor</label><input type="text" id="dc-pix" value="${d.pix||''}">`:''}
+    <h3 style="margin-top:18px;">Pix para recebimento</h3>
+    <label for="dc-pix-tipo">Tipo da chave Pix</label>
+    <select id="dc-pix-tipo">
+      <option value="">Selecione o tipo da chave</option>
+      ${Object.entries({aleatoria:'Chave aleatória',cpf:'CPF',email:'E-mail',telefone:'Telefone'}).map(([value,label])=>`<option value="${value}" ${d.pixTipo===value?'selected':''}>${label}</option>`).join('')}
+    </select>
+    <label for="dc-pix">Chave Pix do cliente</label>
+    <input type="text" id="dc-pix" value="${String(d.pix||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" placeholder="Informe a chave Pix para receber o crédito">
+    <p class="hint">Informe o tipo e a chave. Confira o titular antes de fazer o pagamento.</p>
     <div class="result-box">
       <div class="step-title">Dados da simulação</div>
       <div class="kv"><span>Produto</span><b>${nomeProduto(s)}</b></div>
@@ -1911,9 +1920,7 @@ async function viewContratar(id){
     <div id="pix-pos-aprovacao" ${s.analiseCdc?.decisao?.status==='Aprovada'?'':'hidden'} style="margin-top:20px;">
       <h3>Ficha aprovada: complete os dados e informe o Pix</h3>
       <button type="button" class="btn btn-outline" onclick="document.getElementById('step1').scrollIntoView({behavior:'smooth'})">Conferir os dados do cliente</button>
-      <label for="dc-pix-aprovado">Chave Pix do cliente</label>
-      <input type="text" id="dc-pix-aprovado" value="${String(d.pix||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" ${s.analiseCdc?.decisao?.status==='Aprovada'?'':'disabled'} placeholder="Informe a chave Pix para receber o crédito">
-      <p class="hint">Confira o titular antes de fazer o pagamento. A chave será salva ao gerar o link da contratação.</p>
+      <p class="hint">Preencha o tipo e a chave Pix em Dados do cliente. Eles serão salvos ao avançar ou finalizar a contratação.</p>
     </div>
     ` : `
     <h2>Documentos do cliente</h2>
@@ -1946,9 +1953,9 @@ async function mountContratacaoReview(id){
     };
     const saveReview=async current=>{
       await saveSim(current);
-      const box=document.getElementById('pix-pos-aprovacao'),input=document.getElementById('dc-pix-aprovado');
+      const box=document.getElementById('pix-pos-aprovacao');
       const approved=current.analiseCdc?.decisao?.status==='Aprovada';
-      if(box)box.hidden=!approved;if(input)input.disabled=!approved;
+      if(box)box.hidden=!approved;
     };
     await module.mountCdcReview(id,root,module.createReviewContext({db,loadSim,saveSim:saveReview,listSims,loadDocumentos,saveDocumento,auth:firebase.auth(),onApproved:advanceApproved}));
     if(s.analiseCdc?.decisao?.status==='Aprovada')advanceApproved();
@@ -2012,7 +2019,7 @@ function wireContratarEvents(id){
       try{
         const s = await loadSim(id);
         if(!s) throw new Error('sim não encontrada');
-        const {collectContractData}=await import('./cdc-contract.mjs?v=20261120-pdf-v14');
+        const {collectContractData}=await import('./cdc-contract.mjs?v=20261210-pix-v1');
         s.dadosCliente=collectContractData(s.dadosCliente,key=>document.getElementById(key)?.value);
         await saveSim(s);
         document.getElementById('step2').style.display = 'block';
@@ -2077,7 +2084,7 @@ function wireContratarEvents(id){
         const base = getBaseUrl();
         if(!isDecimoTerceiro(s)){
           if(s.analiseCdc?.decisao?.status!=='Aprovada')throw new Error('Conclua a pré-análise e confirme a aprovação antes de continuar.');
-          const {collectContractData,missingContractData}=await import('./cdc-contract.mjs?v=20261120-pdf-v14');
+          const {collectContractData,missingContractData}=await import('./cdc-contract.mjs?v=20261210-pix-v1');
           s.dadosCliente=collectContractData(s.dadosCliente,key=>document.getElementById(key)?.value);
           const missing=missingContractData(s.dadosCliente);
           if(missing.length){document.getElementById('step1').scrollIntoView({behavior:'smooth'});throw new Error('Complete o cadastro: '+missing.join(', ')+'.');}
@@ -2764,7 +2771,7 @@ window.gerarPDF = async function(id){
     y += 8;
   }
 
-  const {approvalPdfLines}=await import('./cdc-contract.mjs?v=20261120-pdf-v14');
+  const {approvalPdfLines}=await import('./cdc-contract.mjs?v=20261210-pix-v1');
   const approvalLines=approvalPdfLines(s);
   if(approvalLines.length){
     doc.addPage();y=40;
