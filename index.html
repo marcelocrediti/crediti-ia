@@ -855,7 +855,7 @@ async function renderInner(){
   else body = await viewPainel();
   app.innerHTML = header + tabs + firebaseWarning + body + `<div class="footer-note">${EMPRESA.nome} · ${EMPRESA.endereco} · ${EMPRESA.telefone}</div>`;
   wireEvents(route.view);
-  if(route.view==='calculadora'){const {mountStandalone}=await import('./cdc-settlement-standalone.mjs?v=20261210-receipt-2');mountStandalone(document.getElementById('cdc-standalone'));}
+  if(route.view==='calculadora'){const {mountStandalone}=await import('./cdc-settlement-standalone.mjs?v=20261210-no-release');mountStandalone(document.getElementById('cdc-standalone'));}
   if(route.view === 'detalhe'){
     await abrirDetalhe(route.id);
     window.scrollTo({top:0, behavior:'auto'});
