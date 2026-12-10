@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {buildDischarge,dischargeDeclaration,dischargeCongratulations} from '../cdc-discharge.mjs';
+const q={date:'2026-12-10',rows:[{number:15,due:'2027-01-10',cents:28902,discount:1400,present:27502}],original:28902,discount:1400,total:27502,overdue:false,allRemaining:false,remainingCount:4};
+const f={creditor:'Credor de teste',debtor:'Pessoa fictícia',cpf:'00000000000',reference:'TESTE',representative:'Responsável fictício',place:'Itapajé/CE',method:'Pix',received:true,amount:27502,kind:'parcelas'};
+const meta={today:'2026-12-10',id:'QT-TESTE',issuedAt:'2026-12-10T18:00:00Z'};
+const before=JSON.stringify(q),r=buildDischarge(q,f,meta);
+assert.equal(r.kind,'parcelas');assert(dischargeDeclaration(r).includes('anteriores ou posteriores'));assert.equal(JSON.stringify(q),before);
+assert.throws(()=>buildDischarge(q,{...f,received:false},meta));
+assert.throws(()=>buildDischarge(q,{...f,kind:'total',noBalance:true},meta));
+assert.throws(()=>buildDischarge({...q,allRemaining:true},{...f,kind:'total'},meta));
+const full=buildDischarge({...q,allRemaining:true},{...f,kind:'total',noBalance:true},meta);assert(dischargeDeclaration(full).includes('sem saldo remanescente'));
+assert.throws(()=>buildDischarge({...q,date:'2026-12-11'},f,meta));
+assert.throws(()=>buildDischarge(q,{...f,amount:20000},meta));
+assert.throws(()=>buildDischarge({...q,overdue:true},f,meta));
+assert.equal(buildDischarge({...q,overdue:true},{...f,adjustment:'Encargos dispensados pelo credor'},meta).amount,27502);
+assert.throws(()=>buildDischarge(q,{...f,debtor:''},meta));assert.throws(()=>buildDischarge(q,{...f,amount:NaN},meta));
+assert.equal(buildDischarge(q,{...f,amount:20000,adjustment:'Acordo de quitação por valor menor'},meta).amount,20000);
+console.log('PASS: payment confirmation, partial scope, full settlement attestation, required identity, future dates, overdue/amount adjustments, immutability.');
+
+assert(dischargeCongratulations(r).includes('sua parcela!'));assert(dischargeCongratulations({...r,rows:[...r.rows,...r.rows]}).includes('suas parcelas!'));assert(dischargeCongratulations(full).includes('seu contrato!'));

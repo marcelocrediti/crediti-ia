@@ -1,3 +1,4 @@
+import {mountDischarge} from './cdc-discharge.mjs?v=20261210-1';
 // Read-only quotes: this module never changes a contract or records a payment.
 const DAY=86400000;
 const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v/100);
@@ -82,7 +83,8 @@ export function mountSettlement(root,s){
         ${q.overdue?'<p style="font-weight:700;color:var(--warn)">Há parcelas vencidas. Elas entram pelo valor nominal, sem desconto e sem multa ou juros de atraso. Este subtotal não é o valor final de quitação: confira os encargos previstos no contrato antes de cobrar.</p>':''}
         <p>${q.remainingCount} parcela(s) ficam fora desta antecipação, além das informadas como já pagas.</p>
         <div style="overflow-x:auto"><table style="width:100%;text-align:left"><thead><tr><th>Parcela</th><th>Dias antecipados</th><th>Desconto</th><th>Valor calculado</th></tr></thead><tbody>${q.rows.map(p=>`<tr><td>${p.number}${p.overdue?' (vencida)':''}</td><td>${p.days}</td><td>${money(p.discount)}</td><td>${money(p.present)}</td></tr>`).join('')}</tbody></table></div>
-        <p class="hint">Válido para a data indicada e para as parcelas selecionadas. Pagamentos parciais anteriores ou renegociações precisam de conferência do saldo.</p></div>`;
+        <p class="hint">Válido para a data indicada e para as parcelas selecionadas. Pagamentos parciais anteriores ou renegociações precisam de conferência do saldo.</p><div data-discharge></div></div>`;
+      mountDischarge(result.querySelector('[data-discharge]'),s,q);
     }catch(e){result.textContent=e.message;}
   };
 }
