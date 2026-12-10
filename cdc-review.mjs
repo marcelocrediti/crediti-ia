@@ -1,7 +1,7 @@
 import {categoryEvidence,manualConfirmed} from './cdc-manual-review.mjs?v=20261120-contract-v10';
 import {needsInternalReview} from './cdc-status.mjs?v=20261120-contract-v10';
 import {readFirestore} from './cdc-firestore-read.mjs?v=20261120-contract-v10';
-import {evaluateCredit,POLICY_VERSION,documentFindings,analysisSections,sectionsText,documentIncomeSummary,completeCpf,documentCpf} from './cdc-policy.mjs?v=20261120-contract-v10';
+import {evaluateCredit,POLICY_VERSION,documentFindings,analysisSections,sectionsText,documentIncomeSummary,completeCpf,documentCpf} from './cdc-policy.mjs?v=20261210-pages-v4';
 import {showAttachments} from './cdc-document-viewer.mjs?v=20261120-contract-v10';
 const API='https://crediti-ia-api.onrender.com/api/cdc/document';
 const DOCS=[['rgFrente','Identidade: RG, CIN ou CNH'],['cpfFrente','CPF (se não constar na identidade)'],['comprovanteResidencia','Comprovante de residência'],['comprovanteRenda','Renda: 3 contracheques/holerites, extrato de pagamento do INSS ou extrato/comprovante bancário dos últimos 60 dias. Comprovante Pix não é aceito']];
@@ -14,7 +14,7 @@ export const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'
 export const normalizedQuestionnaire=q=>({renda:q?.renda==null||q.renda===''?null:number(q.renda),despesas:q?.despesas==null||q.despesas===''?null:number(q.despesas),outrasParcelas:q?.outrasParcelas==null||q.outrasParcelas===''?null:number(q.outrasParcelas),restricao:q?.restricao||'',residenciaTitular:q?.residenciaTitular||'',residenciaJustificativa:q?.residenciaTitular==='terceiro'?String(q.residenciaJustificativa||'').trim():'',documentosConferidos:q?.documentosConferidos===true});
 export const sameQuestionnaire=(a,b)=>canonical(normalizedQuestionnaire(a))===canonical(normalizedQuestionnaire(b));
 export const formatAmount=v=>v===null||v===undefined||v===''?'':Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-export const currentDocumentReading=(r,key)=>!!r?.document&&r.versaoLeitor==='cdc-docs-tipos-v3'&&(!['rgFrente','cpfFrente'].includes(key)||!!documentCpf(r.document)||r.document.versaoIdentidade===3);
+export const currentDocumentReading=(r,key)=>!!r?.document&&r.versaoLeitor==='cdc-docs-paginas-v4'&&r.document.leituraCompleta===true&&r.document.paginasLidas===r.document.paginasTotal&&(!['rgFrente','cpfFrente'].includes(key)||!!documentCpf(r.document)||r.document.versaoIdentidade===3);
 export const reusableDocumentReading=(r,key,now=Date.now())=>currentDocumentReading(r,key)&&!r.document.falhaLeituraCpf&&(!['rgFrente','cpfFrente'].includes(key)||!!documentCpf(r.document)||now-Number(r.lidoEm||0)<30000);
 export async function mapConcurrent(items,limit,operation){
   let next=0;const results=new Array(items.length);
@@ -35,7 +35,7 @@ export async function readWithDeadline(operation,label,ms=20000){
 export async function requestDocument(dataUrl,user,{categoria,fetcher=fetch,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
   for(let attempt=0;attempt<2;attempt++){
     const token=await readWithDeadline(()=>user.getIdToken(attempt>0),'a sessão');
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),65000);
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),300000);
     let response,data;
     try{
       response=await fetcher(API,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({dataUrl,categoria}),signal:controller.signal});
@@ -44,7 +44,7 @@ export async function requestDocument(dataUrl,user,{categoria,fetcher=fetch,wait
       if(!attempt&&!controller.signal.aborted){await wait(1500);continue;}
       throw Error(controller.signal.aborted?'O leitor não respondeu a tempo. Os anexos foram preservados.':'Falha de conexão com o leitor. Os anexos foram preservados.');
     }finally{clearTimeout(timeout);}
-    if(response.ok&&data.document)return data;
+    if(response.ok&&data.document){if(data.version==='cdc-docs-paginas-v4'&&(!data.document.leituraCompleta||data.document.paginasLidas!==data.document.paginasTotal))throw Error('A leitura não cobriu todas as páginas do PDF. Os anexos foram preservados.');return data;}
     if(!attempt&&(response.status===401||(data.retryable===true&&data.code!=='reader_timeout')||(response.status===429&&data.retryable!==false))){await wait(response.status===401?0:2000);continue;}
     throw Error(data.error||'Falha técnica na leitura (HTTP '+response.status+'). Os anexos foram preservados.');
   }
@@ -206,7 +206,7 @@ export async function mountCdcReview(id,root,ctx){
       if(checked)groupEl('manual-info',key).textContent='Conferência manual salva. Estes anexos serão considerados conferidos na análise.';
       else if(current.analiseCdc?.conferencias?.[key]?.confirmado)groupEl('manual-info',key).textContent='Os anexos ou os dados da ficha mudaram. Abra e confira novamente.';
       groupEl('files',key).textContent=keys.length?keys.length+'/5 anexos: '+keys.map(k=>docs[k].nome||k).join('; '):'Nenhum anexo enviado.';
-      groupEl('result',key).textContent=checked?'Anexos conferidos manualmente. A leitura automática desta categoria não bloqueia a análise.':keys.map(k=>{const r=current.analiseDocumentos?.[k];if(!r?.document)return (docs[k].nome||k)+': aguardando leitura';if(r.versaoLeitor!=='cdc-docs-tipos-v3')return (docs[k].nome||k)+': leitura anterior. Clique em Analisar ficha para aplicar as regras atualizadas.';const d=r.document;return (docs[k].nome||k)+'\nLeitura: '+d.legibilidade+' | Tipo: '+d.tipo+(documentIncomeSummary(d)?'\n'+documentIncomeSummary(d):'')+'\nCompetências: '+(Array.isArray(d.competencias)?d.competencias:[]).join(', ')+'\n'+(d.observacoes||'');}).join('\n\n');
+      groupEl('result',key).textContent=checked?'Anexos conferidos manualmente. A leitura automática desta categoria não bloqueia a análise.':keys.map(k=>{const r=current.analiseDocumentos?.[k];if(!r?.document)return (docs[k].nome||k)+': aguardando leitura';if(r.versaoLeitor!=='cdc-docs-paginas-v4')return (docs[k].nome||k)+': leitura anterior. Clique em Analisar ficha para aplicar as regras atualizadas.';const d=r.document;return (docs[k].nome||k)+'\nPáginas lidas: '+d.paginasLidas+'/'+d.paginasTotal+'\nLeitura: '+d.legibilidade+' | Tipo: '+d.tipo+(documentIncomeSummary(d)?'\n'+documentIncomeSummary(d):'')+'\nCompetências: '+(Array.isArray(d.competencias)?d.competencias:[]).join(', ')+'\n'+(d.observacoes||'');}).join('\n\n');
     }
   };
   const safeRefreshFiles=async()=>{try{await refreshFiles();}catch(e){for(const [key]of DOCS)groupEl('files',key).textContent='Não foi possível atualizar os anexos: '+e.message;}};
@@ -247,7 +247,7 @@ export async function mountCdcReview(id,root,ctx){
           if(reused){await updateReading(async()=>{const latest=await loadSim(id);latest.analiseDocumentos={...latest.analiseDocumentos,[slot]:{...reused}};await saveSim(latest);});continue;}
           // A new reader version may reread the same attachment without counting a new illegible submission.
           const data=await requestDocument(docs[slot].dataUrl,auth.currentUser,{categoria:key});
-          if(data.version!=='cdc-docs-tipos-v3')throw Error('O leitor está sendo atualizado. Aguarde e analise novamente. Nenhuma recusa aplicada.');
+          if(data.version!=='cdc-docs-paginas-v4')throw Error('O leitor está sendo atualizado. Aguarde e analise novamente. Nenhuma recusa aplicada.');
           const review={versaoLeitor:data.version||'legacy',hash:fingerprint,hashes:[...new Set([...(previous?.hashes||[]),fingerprint])],document:data.document,consecutivos:data.document.legibilidade==='ilegivel'?(previous?.consecutivos||0)+(previous?.hash===fingerprint?0:1):0,lidoEm:Date.now()};
           await updateReading(async()=>{const latest=await loadSim(id);latest.analiseDocumentos={...(latest.analiseDocumentos||{}),[slot]:review};if(latest.analiseCdc)delete latest.analiseCdc.decisao;await saveSim(latest);});
           if(data.document.falhaLeituraCpf)throw Error('A conferência do CPF foi interrompida pelo leitor. Os campos já lidos foram preservados. Tente analisar novamente.');

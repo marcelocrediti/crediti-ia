@@ -97,3 +97,9 @@ assert(!partialFindings.pending.some(x=>x.startsWith('Leitura do CPF inconclusiv
 const conflictingPartial=check([doc('rgFrente','identidade',{legibilidade:'incerto',cpf:'12345678901'}),home,bank]);
 assert(conflictingPartial.pending.some(x=>x.startsWith('CPF divergente')));
 console.log('PASS: extracted CPF retained for partially readable identity; differing CPF still flagged');
+const oldId=doc('rgFrente','identidade',{tipoIdentidade:'rg',dataDocumento:'1989-03-01'});
+assert.deepEqual(check([oldId,home,bank]).pending,[]);
+const pages=[{...bank.d,subtipo:'extrato_bancario',competencias:['2026-09']},{...bank.d,subtipo:'extrato_bancario',competencias:['2026-10']}];
+assert.deepEqual(check([oldId,home,{...bank,d:{...pages[0],documentosPaginas:pages}}]).pending,[]);
+assert(check([{...oldId,d:{...oldId.d,conflitoCpf:true}},home,bank]).pending.some(x=>x.includes('Titulares diferentes')));
+console.log('PASS: 37-year-old RG allowed, all statement page months included, conflicts remain visible');

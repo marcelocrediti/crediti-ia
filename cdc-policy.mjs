@@ -87,6 +87,9 @@ export function statementCoverage(readDocs,today){
 }
 export function documentFindings({q,cliente,cpf,readDocs,today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Fortaleza'})}){
   const pending=[],notes=[];
+  for(const x of readDocs)if(!x.manual&&(x.d.conflitoCpf||x.d.conflitoNome))pending.push('Titulares diferentes entre páginas de '+x.label+'. Confira o arquivo antes de prosseguir.');
+  // Keep each income page's actual month/range; do not invent continuous coverage.
+  readDocs=readDocs.flatMap(x=>!x.manual&&x.key==='comprovanteRenda'&&x.d.documentosPaginas?.length?x.d.documentosPaginas.filter(d=>['renda','conta'].includes(d.tipo)).map((d,i)=>({...x,d,label:x.label+' (página '+(x.d.documentosPaginas.indexOf(d)+1)+')'})).concat(x.d.documentosPaginas.some(d=>['renda','conta'].includes(d.tipo))?[]:[x]):[x]);
   const expected={rgFrente:'identidade',cpfFrente:'cpf',comprovanteResidencia:'residencia',comprovanteRenda:'renda'};
   const typeLabels={identidade:'documento de identidade',cpf:'CPF',residencia:'comprovante de residência',renda:'comprovante de renda',conta:'comprovante bancário',outro:'outro tipo de documento'};
   if(!['proprio','terceiro'].includes(q.residenciaTitular))pending.push('Comprovante de residência: informe se está no nome do cliente ou de terceiro.');
