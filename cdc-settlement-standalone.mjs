@@ -1,4 +1,4 @@
-import {dateMs,mountSettlement} from './cdc-settlement.mjs?v=20261210-receipt-1';
+import {dateMs,mountSettlement} from './cdc-settlement.mjs?v=20261210-receipt-2';
 export function monthlyDates(first,count){
   dateMs(first);
   if(!Number.isInteger(count)||count<1||count>600)throw Error('Informe de 1 a 600 parcelas.');

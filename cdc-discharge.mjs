@@ -23,7 +23,7 @@ export function dischargeCongratulations(r){
   if(r.kind==='total')return 'Parabéns pela quitação do seu contrato! A Crediti agradece sua confiança.';
   return r.rows.length===1?'Parabéns pela quitação da sua parcela! Cada pagamento é mais um passo para concluir seu contrato.':'Parabéns pela quitação das suas parcelas! Cada pagamento é mais um passo para concluir seu contrato.';
 }
-export function dischargePdf(r,jsPDF){
+export function dischargePdf(r,jsPDF,artwork=null){
   const doc=new jsPDF({unit:'pt',format:'a4'}),width=doc.internal.pageSize.getWidth();let y=42;
   function heading(){doc.setFillColor(8,62,52);doc.rect(0,0,width,90,'F');doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(20);doc.text('TERMO DE QUITAÇÃO',40,37);doc.setFontSize(11);doc.text(r.kind==='total'?'QUITAÇÃO TOTAL DO CONTRATO':'QUITAÇÃO DE PARCELAS',40,59);doc.setFillColor(253,202,1);doc.rect(0,87,width,3,'F');y=116;doc.setTextColor(25,40,45);}
   function line(value,bold=false){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(10);const lines=doc.splitTextToSize(String(value),width-80);for(const l of lines){if(y>755){doc.addPage();heading();}doc.text(l,40,y);y+=15;}y+=5;}
@@ -34,7 +34,14 @@ export function dischargePdf(r,jsPDF){
   line('Soma original: '+brl(r.original)+' | Desconto calculado: '+brl(r.discount)+' | Subtotal calculado: '+brl(r.calculated));
   if(r.adjustment)line('Encargos, ajuste ou acordo confirmado pelo credor: '+r.adjustment);
   if(r.amount!==r.calculated)line('Diferença entre o recebido e o subtotal calculado: '+brl(r.amount-r.calculated));
-  line(dischargeCongratulations(r),true);
+  if(artwork){
+    if(y>590){doc.addPage();heading();}
+    doc.setFillColor(237,246,241);doc.roundedRect(40,y,width-80,108,10,10,'F');
+    doc.addImage(artwork,'PNG',48,y+10,126,84,undefined,'FAST');
+    doc.setTextColor(8,62,52);doc.setFont('helvetica','bold');doc.setFontSize(13);
+    const congratulations=doc.splitTextToSize(dischargeCongratulations(r),width-240);
+    doc.text(congratulations,190,y+29);y+=127;doc.setTextColor(25,40,45);
+  }else line(dischargeCongratulations(r),true);
   line('A declaração de recebimento é de responsabilidade do credor ou de seu representante.');
   line('Emitido em: '+new Date(r.issuedAt).toLocaleString('pt-BR',{timeZone:'America/Fortaleza'}));
   if(y>690){doc.addPage();heading();}y+=25;doc.setDrawColor(8,62,52);doc.line(40,y,width-40,y);y+=20;line(r.representative,true);line('Assinatura do credor ou representante autorizado');line('Documento preparado para assinatura. A geração do PDF não equivale a assinatura digital.');
@@ -60,12 +67,14 @@ export function mountDischarge(root,s,q){
   get('kind').onchange=()=>{root.querySelector('[data-total-confirm]').hidden=get('kind').value!=='total';get('noBalance').checked=false;};
   let cached=null;
   for(const el of root.querySelectorAll('input,select,textarea'))el.addEventListener('input',()=>{cached=null;if(el.type!=='checkbox'){get('received').checked=false;get('noBalance').checked=false;}button.textContent='Gerar termo de quitação';msg.textContent='';});
-  button.onclick=()=>{button.disabled=true;try{
+  button.onclick=async()=>{button.disabled=true;try{
     const fields=Object.fromEntries([...root.querySelectorAll('[data-r]')].map(e=>[e.dataset.r,e.type==='checkbox'?e.checked:e.value]));
     const raw=String(fields.amount).trim();fields.amount=Math.round(Number(raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw)*100);
     if(!window.jspdf?.jsPDF)throw Error('O gerador de PDF não carregou. Atualize a página e tente novamente.');
     const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const receipt=cached||buildDischarge(q,fields,{today,id:'QT-'+crypto.randomUUID(),issuedAt:new Date().toISOString()});
-    const doc=dischargePdf(receipt,window.jspdf.jsPDF);doc.save(receipt.id+'.pdf');cached=receipt;button.textContent='Baixar este termo novamente';msg.textContent='PDF gerado. Confira e providencie a assinatura do credor. Guarde o arquivo com o comprovante.';
+    const response=await fetch(new URL('./quitacao-celebracao.png',import.meta.url));if(!response.ok)throw Error('Não foi possível carregar a ilustração. Tente novamente.');
+    const artwork=new Uint8Array(await response.arrayBuffer());
+    const doc=dischargePdf(receipt,window.jspdf.jsPDF,artwork);doc.save(receipt.id+'.pdf');cached=receipt;button.textContent='Baixar este termo novamente';msg.textContent='PDF gerado. Confira e providencie a assinatura do credor. Guarde o arquivo com o comprovante.';
   }catch(e){msg.textContent=e.message;}finally{button.disabled=false;}};
 }

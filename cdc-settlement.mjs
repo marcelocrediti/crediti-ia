@@ -1,4 +1,4 @@
-import {mountDischarge} from './cdc-discharge.mjs?v=20261210-1';
+import {mountDischarge} from './cdc-discharge.mjs?v=20261210-art-2';
 // Read-only quotes: this module never changes a contract or records a payment.
 const DAY=86400000;
 const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v/100);

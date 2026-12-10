@@ -855,7 +855,7 @@ async function renderInner(){
   else body = await viewPainel();
   app.innerHTML = header + tabs + firebaseWarning + body + `<div class="footer-note">${EMPRESA.nome} · ${EMPRESA.endereco} · ${EMPRESA.telefone}</div>`;
   wireEvents(route.view);
-  if(route.view==='calculadora'){const {mountStandalone}=await import('./cdc-settlement-standalone.mjs?v=20261210-receipt-1');mountStandalone(document.getElementById('cdc-standalone'));}
+  if(route.view==='calculadora'){const {mountStandalone}=await import('./cdc-settlement-standalone.mjs?v=20261210-receipt-2');mountStandalone(document.getElementById('cdc-standalone'));}
   if(route.view === 'detalhe'){
     await abrirDetalhe(route.id);
     window.scrollTo({top:0, behavior:'auto'});
@@ -1428,7 +1428,7 @@ window.abrirDetalhe = async function(id){
     const root=document.getElementById('cdc-settlement');
     if(!root.hidden){root.hidden=true;settlementBtn.setAttribute('aria-expanded','false');return;}
     settlementBtn.disabled=true;
-    try{const {mountSettlement}=await import('./cdc-settlement.mjs?v=20261210-receipt-1');if(!root.dataset.ready){mountSettlement(root,s);root.dataset.ready='1';}root.hidden=false;settlementBtn.setAttribute('aria-expanded','true');root.scrollIntoView({behavior:'smooth',block:'start'});}
+    try{const {mountSettlement}=await import('./cdc-settlement.mjs?v=20261210-receipt-2');if(!root.dataset.ready){mountSettlement(root,s);root.dataset.ready='1';}root.hidden=false;settlementBtn.setAttribute('aria-expanded','true');root.scrollIntoView({behavior:'smooth',block:'start'});}
     catch(e){toast('Não foi possível abrir a calculadora. Tente novamente.');}
     finally{settlementBtn.disabled=false;}
   };

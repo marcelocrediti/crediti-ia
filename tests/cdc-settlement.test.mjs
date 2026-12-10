@@ -25,5 +25,5 @@ const installment=Math.round(principal/days.reduce((a,n)=>a+(1+rate)**(-n/30),0)
 const origin=quoteSettlement({...contract,parcela:installment},{date:'2027-01-01',selected:[1,2,3]});assert(Math.abs(origin.total-100000)<=2);
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 for(const [,attrs,body] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g))if(!attrs.includes('src=')&&!attrs.includes('type="module"'))new vm.Script(body);
-assert(html.includes('id="btn-amortizacao"'));assert(html.includes("import('./cdc-settlement.mjs?v=20261210-receipt-1')"));
+assert(html.includes('id="btn-amortizacao"'));assert(html.includes("import('./cdc-settlement.mjs?v=20261210-receipt-2')"));
 console.log('PASS: discount 30 days, zero rate, due today, overdue, last installments, full remaining balance, exclusions, cents, legacy dates, validation and immutable contract.');
