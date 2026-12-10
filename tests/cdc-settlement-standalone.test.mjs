@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {monthlyDates,estimateRate} from '../cdc-settlement-standalone.mjs';
+import {quoteSettlement} from '../cdc-settlement.mjs';
+const dates=monthlyDates('2026-01-31',15);
+assert.equal(dates[1],'2026-02-28');assert.equal(dates[2],'2026-03-31');
+assert.equal(monthlyDates('2028-01-31',2)[1],'2028-02-29');
+const equalDates=Array.from({length:15},(_,k)=>new Date(Date.UTC(2025,0,1)+(k+1)*30*86400000).toISOString().slice(0,10));
+const rate=estimateRate(3000,289.02,equalDates,'2025-01-01');assert(Math.abs(rate-4.999648712453)<1e-10);
+assert.equal(estimateRate(3000,200,equalDates,'2025-01-01'),0);
+assert.throws(()=>estimateRate(5000,289.02,equalDates,'2025-01-01'));
+assert.throws(()=>estimateRate(3000,289.02,equalDates,equalDates[0]));
+assert.throws(()=>monthlyDates('2026-02-30',15));assert.throws(()=>monthlyDates('2026-01-01',0));
+const result=quoteSettlement({prazo:15,parcela:289.02,taxa:rate,dataPrimeira:equalDates[0],dataUltima:equalDates.at(-1),datasVencimento:equalDates},{date:equalDates[9],selected:[11,12,13,14,15],paid:[1,2,3,4,5,6,7,8,9,10]});
+assert.equal(result.original,144510);assert.equal(result.allRemaining,true);assert(Math.abs(result.total-125132)<=2);
+console.log('PASS: standalone rate estimation, zero interest, invalid inputs, month ends/leap year and 5 remaining installments.');

@@ -779,6 +779,7 @@ function getRoute(){
   if(h.startsWith('simulacao/')) return {view:'simulacao', id:h.split('/')[1]};
   if(h.startsWith('contratar/')) return {view:'contratar', id:h.split('/')[1]};
   if(h.startsWith('detalhe/')) return {view:'detalhe', id:decodeURIComponent(h.split('/')[1]||'')};
+  if(h === 'calculadora') return {view:'calculadora'};
   if(h === 'novo') return {view:'novo'};
   if(h === 'decimo-terceiro') return {view:'decimo-terceiro'};
   return {view:'painel'};
@@ -829,7 +830,8 @@ async function renderInner(){
       <button class="${route.view==='painel'||route.view==='detalhe'?'active':''}" onclick="location.hash=''">Painel</button>
       <button class="${route.view==='novo'?'active':''}" onclick="location.hash='novo'">Nova simulação</button>
       <button class="${route.view==='decimo-terceiro'?'active':''}" onclick="location.hash='decimo-terceiro'">Antecipar 13º</button>
-    </div>`;
+    </div>
+    <button class="btn btn-outline" style="margin-bottom:16px" onclick="location.hash='calculadora'">Calculadora de amortização e quitação • contratos antigos</button>`;
   const header = `
     <header class="top">
       <img src="${LOGO_DATAURL}" alt="Crediti">
@@ -847,11 +849,13 @@ async function renderInner(){
   if(route.view === 'detalhe') body = `
     <button class="btn btn-outline" style="margin-bottom:12px;" onclick="location.hash=''">← Voltar ao painel</button>
     <div id="detalhe"><div class="card"><p class="hint">Abrindo proposta...</p></div></div>`;
+  else if(route.view === 'calculadora') body = '<div class="card" id="cdc-standalone"></div>';
   else if(route.view === 'novo') body = viewNovo();
   else if(route.view === 'decimo-terceiro') body = viewDecimoTerceiro();
   else body = await viewPainel();
   app.innerHTML = header + tabs + firebaseWarning + body + `<div class="footer-note">${EMPRESA.nome} · ${EMPRESA.endereco} · ${EMPRESA.telefone}</div>`;
   wireEvents(route.view);
+  if(route.view==='calculadora'){const {mountStandalone}=await import('./cdc-settlement-standalone.mjs?v=20261210-1');mountStandalone(document.getElementById('cdc-standalone'));}
   if(route.view === 'detalhe'){
     await abrirDetalhe(route.id);
     window.scrollTo({top:0, behavior:'auto'});
