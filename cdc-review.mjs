@@ -1,3 +1,21 @@
+export async function removeReviewAttachment(db,id,slot,expectedDataUrl){
+ const ref=db.collection('simulacoes').doc(id),docRef=ref.collection('documentos').doc(slot);
+ await db.runTransaction(async tx=>{
+  const snap=await tx.get(ref),attachment=await tx.get(docRef),current=snap.data();
+  if(!current)throw Error('Ficha não encontrada.');
+  if(current.aceite)throw Error('Os documentos de um contrato assinado não podem ser excluídos.');
+  if(!attachment.exists||attachment.data().dataUrl!==expectedDataUrl)throw Error('O anexo foi alterado. Atualize a ficha antes de excluir.');
+  const linkRef=current.linkAssinatura?db.collection('assinaturasCDC').doc(current.linkAssinatura):null;
+  const link=linkRef?await tx.get(linkRef):null;
+  if(link?.data()?.aceite)throw Error('A assinatura já foi recebida. Atualize a ficha.');
+  const review={...current.analiseCdc,questionario:{...current.analiseCdc?.questionario,documentosConferidos:false},conferencias:{},observacoes:'Anexo excluído. Confira os documentos e atualize a análise.'};
+  delete review.decisao;delete review.resultado;delete review.snapshot;
+  const readings={...current.analiseDocumentos};delete readings[slot];
+  tx.delete(docRef);
+  tx.update(ref,{analiseCdc:review,analiseDocumentos:readings,documentosEnviados:(current.documentosEnviados||[]).filter(k=>k!==slot),linkAssinatura:null});
+  if(link?.exists)tx.delete(linkRef);
+ });
+}
 import {categoryEvidence,manualConfirmed} from './cdc-manual-review.mjs?v=20261120-contract-v10';
 import {needsInternalReview} from './cdc-status.mjs?v=20261120-contract-v10';
 import {readFirestore} from './cdc-firestore-read.mjs?v=20261120-contract-v10';
@@ -129,8 +147,8 @@ export async function mountCdcReview(id,root,ctx){
   <label for="rev-residenciaTitular">O comprovante de endereço está em nome de quem?</label><select id="rev-residenciaTitular"><option value="">Selecione</option><option value="proprio">Do próprio cliente</option><option value="terceiro">De terceiro</option></select>
   <div id="rev-residenciaBox" hidden><label for="rev-residenciaJustificativa">Justifique aqui</label><textarea id="rev-residenciaJustificativa" maxlength="600" placeholder="Informe o nome do titular, a relação com o cliente e por que o comprovante está em nome dessa pessoa.">${esc(q.residenciaJustificativa||'')}</textarea></div>
   <h3>Documentos para análise</h3><p class="hint">Não precisa renomear os arquivos. RG, CIN ou CNH são aceitos como identidade. Até 5 anexos por categoria, em PDF, JPG ou JPEG, até 700 KB cada. Você pode enviar frente e verso ou os comprovantes mensais separados.</p>
-  ${DOCS.map(([key,label])=>`<div style="margin-bottom:18px;min-width:0"><label>${esc(label)}</label><input type="file" multiple data-doc="${key}" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:14px" accept="application/pdf,image/jpeg,.jpg,.jpeg"><div data-files="${key}" class="hint" style="overflow-wrap:anywhere"></div><button type="button" class="btn btn-outline" data-read="${key}">Ler anexos</button><div data-result="${key}" style="white-space:pre-wrap;overflow-wrap:anywhere"></div><label style="display:flex;gap:10px;margin-top:12px"><input type="checkbox" data-manual="${key}">Abri e conferi os anexos desta categoria. Estão legíveis e os dados correspondem à ficha.</label><p class="hint" data-manual-info="${key}">Abra cada anexo em Ver anexos e marque após conferir. ${key==='rgFrente'?'Confira RG, CIN ou CNH, titularidade e CPF.':key==='comprovanteRenda'?'Confira o documento de renda aceito, valores aplicáveis e período. Comprovante Pix não é extrato bancário.':key==='comprovanteResidencia'?'Confira endereço e titularidade.':'Confira o CPF no documento.'}</p></div>`).join('')}
-  <p class="hint">O leitor compara o CPF completo ou seus nove primeiros dígitos. Se a leitura falhar, use a conferência manual da categoria após abrir os anexos.</p>
+  ${DOCS.map(([key,label])=>`<div style="margin-bottom:18px;min-width:0"><label>${esc(label)}</label><input type="file" multiple data-doc="${key}" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:14px" accept="application/pdf,image/jpeg,.jpg,.jpeg"><div data-files="${key}" class="hint" style="overflow-wrap:anywhere"></div><button type="button" class="btn btn-outline" data-read="${key}">Ler anexos</button><div data-result="${key}" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></div>`).join('')}
+  <p class="hint">O leitor compara o CPF completo ou seus nove primeiros dígitos. Após revisar os anexos, use a confirmação única abaixo para registrar a conferência de todos os documentos.</p>
   <label style="display:flex;gap:10px"><input id="rev-documentosConferidos" type="checkbox" style="width:auto">Conferi os documentos, titularidade, datas, valores aplicáveis a cada documento e períodos exigidos. Os dados correspondem à ficha.</label>
   <div id="rev-history"></div>
   <button type="button" class="btn btn-gold" id="rev-save">Salvar ficha da análise</button>
@@ -202,10 +220,16 @@ export async function mountCdcReview(id,root,ctx){
     if(!current)throw Error('Não foi possível carregar a ficha para conferir os anexos.');
     for(const [key] of DOCS){
       const keys=documentKeys(docs,key);
-      const checked=await manualConfirmed(current,docs,key);groupEl('manual',key).checked=checked;
-      if(checked)groupEl('manual-info',key).textContent='Conferência manual salva. Estes anexos serão considerados conferidos na análise.';
-      else if(current.analiseCdc?.conferencias?.[key]?.confirmado)groupEl('manual-info',key).textContent='Os anexos ou os dados da ficha mudaram. Abra e confira novamente.';
-      groupEl('files',key).textContent=keys.length?keys.length+'/5 anexos: '+keys.map(k=>docs[k].nome||k).join('; '):'Nenhum anexo enviado.';
+      const checked=await manualConfirmed(current,docs,key);
+      groupEl('files',key).innerHTML=keys.length?keys.map(slot=>`<div style="display:flex;align-items:center;gap:12px;margin:8px 0"><span style="flex:1;overflow-wrap:anywhere">${esc(docs[slot].nome||slot)}</span><button type="button" class="btn btn-outline" style="width:auto;padding:8px 12px" data-remove="${esc(slot)}" ${current.aceite?'disabled':''}>Excluir anexo</button></div>`).join(''):'Nenhum anexo enviado.';
+      groupEl('files',key).querySelectorAll('[data-remove]').forEach(button=>{button.onclick=async()=>{
+        if(busy)return;
+        const slot=button.dataset.remove;
+        if(!confirm('Excluir o anexo '+(docs[slot].nome||slot)+'? A conferência será desmarcada.'))return;
+        lock(true);
+        try{await removeReviewAttachment(db,id,slot,docs[slot].dataUrl);openedFiles.delete(slot);el('documentosConferidos').checked=false;message('Anexo excluído. Confira os documentos restantes antes de confirmar novamente.');await refreshFiles();}
+        catch(error){reportError(error);}finally{lock(false);}
+      };});
       groupEl('result',key).textContent=checked?'Anexos conferidos manualmente. A leitura automática desta categoria não bloqueia a análise.':keys.map(k=>{const r=current.analiseDocumentos?.[k];if(!r?.document)return (docs[k].nome||k)+': aguardando leitura';if(r.versaoLeitor!=='cdc-docs-paginas-v5')return (docs[k].nome||k)+': leitura anterior. Clique em Analisar ficha para aplicar as regras atualizadas.';const d=r.document;return (docs[k].nome||k)+'\nPáginas lidas: '+d.paginasLidas+'/'+d.paginasTotal+'\nLeitura: '+d.legibilidade+' | Tipo: '+d.tipo+(documentIncomeSummary(d)?'\n'+documentIncomeSummary(d):'')+'\nCompetências: '+(Array.isArray(d.competencias)?d.competencias:[]).join(', ')+'\n'+(d.observacoes||'');}).join('\n\n');
     }
   };
@@ -227,7 +251,7 @@ export async function mountCdcReview(id,root,ctx){
           await saveDocumento(id,slot,{dataUrl,tipo:file.type,nome:file.name,categoria:key});
           docs[slot]={dataUrl,nome:file.name};fingerprints.add(fingerprint);
           const current=await loadSim(id);current.documentosEnviados=[...new Set([...(current.documentosEnviados||[]),slot])];
-          if(current.analiseCdc){delete current.analiseCdc.decisao;delete current.analiseCdc.resultado;delete current.analiseCdc.snapshot;current.analiseCdc.observacoes='Anexos atualizados. Confirme a aprovação para avaliar os documentos atuais.';el('observacoes').value=current.analiseCdc.observacoes;}
+          if(current.analiseCdc){current.analiseCdc.questionario={...current.analiseCdc.questionario,documentosConferidos:false};current.analiseCdc.conferencias={};delete current.analiseCdc.decisao;delete current.analiseCdc.resultado;delete current.analiseCdc.snapshot;current.analiseCdc.observacoes='Anexos atualizados. Confirme a aprovação para avaliar os documentos atuais.';el('observacoes').value=current.analiseCdc.observacoes;}
           await saveSim(current);
         }
         el('documentosConferidos').checked=false;message('Anexos salvos. Clique em Ver anexos para abrir os documentos. Use Analisar ficha para a leitura automática.');
@@ -258,28 +282,30 @@ export async function mountCdcReview(id,root,ctx){
         message('Leitura concluída. Conferindo os dados da ficha…');
       }finally{void safeRefreshFiles();}
     };
-    const manual=groupEl('manual',key);
-    manual.onchange=async()=>{
-      if(busy)return;
-      const confirmed=manual.checked;lock(true);
-      try{
-        const current=await persist(),docs=await loadDocumentos(id),evidence=await categoryEvidence(current,docs,key);
-        if(confirmed&&!evidence.anexos.length)throw Error('Anexe o documento antes de marcar a conferência.');
-        if(confirmed&&evidence.anexos.some(x=>openedFiles.get(x.slot)!==x.hash))throw Error('Abra cada anexo desta categoria em Ver anexos antes de marcar a conferência.');
-        current.analiseCdc.conferencias={...current.analiseCdc.conferencias,[key]:{...evidence,confirmado:confirmed,por:auth.currentUser.uid,data:Date.now(),origem:'conferencia_manual'}};
-        delete current.analiseCdc.resultado;delete current.analiseCdc.decisao;delete current.analiseCdc.snapshot;
-        current.analiseCdc.observacoes='Conferência atualizada. Confirme a aprovação para atualizar a avaliação.';el('observacoes').value=current.analiseCdc.observacoes;
-        await saveSim(current);message(confirmed?'Conferência manual salva. Esta categoria não ficará pendente por falha do leitor.':'Conferência manual desmarcada.');
-      }catch(error){manual.checked=!confirmed;reportError(error);}finally{lock(false);void safeRefreshFiles();}
-    };
     button.textContent='Ver anexos';
     button.onclick=async()=>{
       if(busy)return;
       lock(true);button.textContent='Abrindo anexos…';
-      try{const docs=await loadDocumentos(id);const files=await Promise.all(documentKeys(docs,key).map(async slot=>({...docs[slot],slot,fingerprint:await hash(docs[slot].dataUrl)})));showAttachments(files,DOCS.find(d=>d[0]===key)[1],{onView:file=>{openedFiles.set(file.slot,file.fingerprint);groupEl('manual-info',key).textContent='Após abrir e conferir todos os anexos desta categoria, marque a confirmação abaixo.';}});}
+      try{const docs=await loadDocumentos(id);const files=await Promise.all(documentKeys(docs,key).map(async slot=>({...docs[slot],slot,fingerprint:await hash(docs[slot].dataUrl)})));showAttachments(files,DOCS.find(d=>d[0]===key)[1],{onView:file=>{openedFiles.set(file.slot,file.fingerprint);}});}
       catch(e){reportError(e);}finally{button.textContent='Ver anexos';lock(false);}
     };
   }
+  el('documentosConferidos').onchange=async()=>{
+    if(busy)return;
+    const confirmed=el('documentosConferidos').checked;lock(true);
+    try{
+      const current=await loadSim(id),docs=await loadDocumentos(id);
+      if(current.aceite)throw Error('Contrato assinado: os documentos e a conferência estão preservados.');
+      current.analiseCdc={...current.analiseCdc,questionario:questionnaire()};
+      const conferencias={};
+      for(const [key] of DOCS){const evidence=await categoryEvidence(current,docs,key);if(evidence.anexos.length)conferencias[key]={...evidence,confirmado:confirmed,por:auth.currentUser.uid,data:Date.now(),origem:'conferencia_geral'};}
+      if(confirmed&&!Object.keys(conferencias).length)throw Error('Anexe os documentos antes de confirmar a conferência.');
+      current.analiseCdc={...current.analiseCdc,questionario:questionnaire(),conferencias};
+      delete current.analiseCdc.resultado;delete current.analiseCdc.decisao;delete current.analiseCdc.snapshot;
+      current.analiseCdc.observacoes='Conferência atualizada. Analise a ficha para atualizar a avaliação.';
+      await saveSim(current);message(confirmed?'Conferência de todos os anexos salva.':'Conferência desmarcada.');await refreshFiles();
+    }catch(error){el('documentosConferidos').checked=!confirmed;reportError(error);}finally{lock(false);}
+  };
   bind('save',async()=>{await persist();message('Ficha da análise salva.');});
   async function analyze(silent=false){
     if(!config.automatica){showResult('Análise automática desligada','Ative a análise automática ou registre uma decisão manual.');return;}
