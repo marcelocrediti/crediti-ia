@@ -2007,6 +2007,7 @@ function wireContratarEvents(id){
       try{
         const s = await loadSim(id);
         if(!s) throw new Error('sim não encontrada');
+        const beforeCorrection=JSON.parse(JSON.stringify(s));
         const {collectContractData}=await import('./cdc-contract.mjs?v=20261210-pix-v1');
         s.dadosCliente=collectContractData(s.dadosCliente,key=>document.getElementById(key)?.value);
         if(s.dadosCliente.nome)s.cliente=s.dadosCliente.nome;
