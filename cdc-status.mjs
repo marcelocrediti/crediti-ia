@@ -67,7 +67,7 @@ export function publicDetails(sim){
 }
 // Repair only this proposal's existing projection. Never renew or recreate expired codes.
 export async function syncStatus(id,{db,fb}){
-  return db.runTransaction(async tx=>{
+  const changed=await db.runTransaction(async tx=>{
     const snap=await tx.get(db.collection('simulacoes').doc(id));
     if(!snap.exists)return false;
     const sim=snap.data(),key=sim.consultaStatusId;
@@ -79,6 +79,14 @@ export async function syncStatus(id,{db,fb}){
     tx.update(ref,{status,motivos,atualizadoEm:fb.firestore.FieldValue.serverTimestamp()});
     return true;
   });
+  await syncDocumentCorrection(id,{db,fb});
+  return changed;
+}
+async function syncDocumentCorrection(id,{db,fb}){
+  const snap=await db.collection('simulacoes').doc(id).get({source:'server'});
+  if(!snap.exists)return;
+  const {syncCorrection}=await import('./cdc-corrections.mjs?v=20261216-consulta-fix');
+  await syncCorrection({...snap.data(),id},{db,fb});
 }
 export function statusRecord(sim,fb){
   return {status:publicStatus(sim),motivos:publicDetails(sim),atualizadoEm:fb.firestore.FieldValue.serverTimestamp(),expiraEm:fb.firestore.Timestamp.fromMillis(Date.now()+STATUS_DAYS*86400000)};
@@ -96,6 +104,7 @@ export async function issueCode(id,{db,fb}){
     tx.update(ref,{consultaStatusId:key});
     if(intake?.exists)tx.update(intake.ref,{codigoConsulta:code});
   });
+  await syncDocumentCorrection(id,{db,fb});
   return displayCode(code);
 }
 let sessionCode='';
@@ -135,7 +144,7 @@ export function mountStatus(root,{db,fb}){
     busy=true;last=Date.now();const button=form.querySelector('button');button.disabled=true;result.textContent='Consultando…';
     try{const snap=await db.collection('consultasCDC').doc(await statusKey(c,k)).get({source:'server'});if(!snap.exists)throw Error('invalid');const data=snap.data();if(!['Em análise','Pendente','Pré-aprovada','Recusada','Contratada'].includes(data.status)||data.expiraEm.toMillis()<=Date.now())throw Error('invalid');
       result.innerHTML='';const heading=document.createElement('h3');heading.textContent=data.status;
-      const p=document.createElement('p');p.textContent=({'Em análise':'Sua ficha está em conferência. Consulte novamente para acompanhar.','Pendente':'Há pendências na sua ficha. Veja abaixo o que precisa ser conferido. Use a opção de corrigir documentos quando disponível.','Pré-aprovada':'Sua proposta está pré-aprovada. A aprovação final e os próximos passos dependem da confirmação da Crediti.','Recusada':'Sua proposta foi recusada. Veja o motivo abaixo.','Contratada':'Sua contratação foi registrada pela Crediti.'})[data.status];result.append(heading,p);
+      const p=document.createElement('p');p.textContent=({'Em análise':'Sua ficha está em conferência. Consulte novamente para acompanhar.','Pendente':'Envie os documentos corrigidos abaixo.','Pré-aprovada':'Sua proposta está pré-aprovada. A aprovação final e os próximos passos dependem da confirmação da Crediti.','Recusada':'Sua proposta foi recusada. Veja o motivo abaixo.','Contratada':'Sua contratação foi registrada pela Crediti.'})[data.status];result.append(heading,p);
       if(['Pendente','Recusada'].includes(data.status)){
         const reasons=Array.isArray(data.motivos)?data.motivos.filter(v=>typeof v==='string'&&v.trim()).slice(0,20):[];
         const list=document.createElement('ul');list.style.paddingLeft='22px';
@@ -143,7 +152,7 @@ export function mountStatus(root,{db,fb}){
         if(reasons.length)result.append(list);
         else{const missing=document.createElement('p');missing.textContent='O detalhamento desta avaliação ainda não foi publicado. Peça à Crediti para atualizar a ficha.';result.append(missing);}
       }
-      if(data.status==='Pendente'){const {mountCorrections}=await import('./cdc-corrections.mjs?v=20261216-correcoes');await mountCorrections(result,await statusKey(c,k),{db,fb});}
+      if(data.status==='Pendente'){const {mountCorrections}=await import('./cdc-corrections.mjs?v=20261216-consulta-fix');await mountCorrections(result,await statusKey(c,k),{db,fb});}
       if(data.atualizadoEm?.toDate){const updated=document.createElement('p');updated.className='hint';updated.textContent='Atualizado em '+data.atualizadoEm.toDate().toLocaleString('pt-BR',{timeZone:'America/Fortaleza'});result.append(updated);}
     }catch(error){result.textContent=error.code==='unavailable'?'Não foi possível consultar agora. Verifique sua conexão e tente novamente.':'Consulta não disponível. Confira CPF e código ou peça um novo código à Crediti.';}
     finally{busy=false;button.disabled=false;}

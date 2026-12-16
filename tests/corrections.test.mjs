@@ -15,3 +15,7 @@ await receiveCorrections(sim,{db,fb});assert.equal(db.rows.get('simulacoes/sim/d
 const conflict=makeDb();await syncCorrection(pending,{db:conflict,fb});job=conflict.rows.get('correcoesCDC/key');job.estado='enviado';job.itens=['rgFrente'];conflict.rows.set('correcoesCDC/key/documentos/rgFrente',{revisao:job.revisao,acao:'excluir'});conflict.rows.set('simulacoes/sim/documentos/rgFrente',{dataUrl:'admin replacement'});await assert.rejects(receiveCorrections(pending,{db:conflict,fb}));assert.equal(conflict.rows.get('simulacoes/sim/documentos/rgFrente').dataUrl,'admin replacement');
 const signed=makeDb();signed.rows.get('simulacoes/sim').aceite={timestamp:1};await syncCorrection(pending,{db:signed,fb});assert.equal(signed.rows.has('correcoesCDC/key'),false);
 console.log('PASS correction creation, replacement, invalidation, idempotency, admin concurrency and signed protection');
+const {syncStatus,issueCode}=await import('../cdc-status.mjs');
+const legacy=makeDb();await syncStatus('sim',{db:legacy,fb});assert.equal(legacy.rows.get('correcoesCDC/key')?.estado,'aberto');
+const rotated=makeDb();const withTime={firestore:{...fb.firestore,Timestamp:{fromMillis:n=>n}}};await issueCode('sim',{db:rotated,fb:withTime});const newKey=rotated.rows.get('simulacoes/sim').consultaStatusId;assert.notEqual(newKey,'key');assert.equal(rotated.rows.get('correcoesCDC/'+newKey)?.estado,'aberto');
+console.log('PASS existing pending status and regenerated consultation code expose upload job');

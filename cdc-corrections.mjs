@@ -59,8 +59,10 @@ export async function receiveCorrections(sim,{db,fb}){
  return {...(await simRef.get()).data(),id:sim.id};
 }
 export async function mountCorrections(root,key,{db,fb}){
- const ref=refFor(db,key);let snap;try{snap=await ref.get({source:'server'});}catch{return;}
- if(!snap.exists)return;
+ const ref=refFor(db,key);let snap;
+ const unavailable=()=>{const p=document.createElement('p');p.textContent='Envio ainda não liberado. Peça à Crediti para atualizar a consulta no painel.';root.append(p);};
+ try{snap=await ref.get({source:'server'});}catch{unavailable();return;}
+ if(!snap.exists){unavailable();return;}
  const task=snap.data();
  if(task.estado!=='aberto'){const p=document.createElement('p');p.textContent='Correção enviada. Aguarde a conferência da Crediti.';root.append(p);return;}
  const section=document.createElement('section'),title=document.createElement('h3'),hint=document.createElement('p'),message=document.createElement('p'),submit=document.createElement('button');
