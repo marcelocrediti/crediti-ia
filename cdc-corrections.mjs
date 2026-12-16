@@ -1,0 +1,93 @@
+import {prepareDocument,DOCUMENT_ACCEPT,DOCUMENT_HINT} from './cdc-upload.mjs?v=20261125-formatos-v17';
+const groups={rgFrente:'Identidade: RG, CIN ou CNH',cpfFrente:'CPF',comprovanteResidencia:'Comprovante de residência',comprovanteRenda:'Comprovante de renda'};
+const slotOk=k=>/^(rgFrente|cpfFrente|comprovanteResidencia|comprovanteRenda)(__[2-5])?$/.test(k)||k==='rgVerso';
+const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+const pending=s=>!s.aceite&&!s.analiseCdc?.decisao&&s.analiseCdc?.resultado?.status==='Pendente';
+const refFor=(db,key)=>db.collection('correcoesCDC').doc(key);
+export async function syncCorrection(sim,{db,fb}){
+ if(!sim.consultaStatusId||!pending(sim))return;
+ const simRef=db.collection('simulacoes').doc(sim.id),ref=refFor(db,sim.consultaStatusId);
+ const docs=await simRef.collection('documentos').get();
+ const originals=Object.fromEntries(await Promise.all(docs.docs.filter(d=>slotOk(d.id)).map(async d=>[d.id,await digest(d.data().dataUrl||'')])));
+ const names=Object.fromEntries(docs.docs.filter(d=>slotOk(d.id)).map(d=>[d.id,String(d.data().nome||'').slice(0,160)]));
+ const slots=[...new Set([...Object.keys(originals),...Object.keys(groups)])].sort();
+ const fingerprint=await digest(JSON.stringify({originals,cpf:sim.dadosCliente?.cpf,analysis:sim.analiseCdc?.avaliadoEm||0}));
+ await db.runTransaction(async tx=>{
+  const live=await tx.get(simRef),old=await tx.get(ref);
+  if(!live.exists||!pending(live.data())||live.data().consultaStatusId!==sim.consultaStatusId)return;
+  if(old.exists&&old.data().estado==='enviado')return;
+  if(old.exists&&old.data().fingerprint===fingerprint&&old.data().estado==='aberto')return;
+  tx.set(ref,{simId:sim.id,estado:'aberto',revisao:crypto.randomUUID(),slots,originals,names,fingerprint,criadoEm:fb.firestore.FieldValue.serverTimestamp()});
+ });
+}
+export async function receiveCorrections(sim,{db,fb}){
+ if(!sim.consultaStatusId||!pending(sim))return sim;
+ const ref=refFor(db,sim.consultaStatusId),snap=await ref.get();
+ if(!snap.exists||snap.data().estado!=='enviado')return sim;
+ const task=snap.data(),simRef=db.collection('simulacoes').doc(sim.id);
+ const staged=await ref.collection('documentos').get();
+ const items=staged.docs.filter(d=>task.itens?.includes(d.id)&&d.data().revisao===task.revisao);
+ if(items.length!==task.itens?.length)throw Error('O reenvio está incompleto. Os anexos anteriores foram preservados.');
+ if(!items.length)return sim;
+ await db.runTransaction(async tx=>{
+  const live=await tx.get(simRef),job=await tx.get(ref),current=live.data();
+  if(!pending(current)||current.consultaStatusId!==sim.consultaStatusId||job.data()?.revisao!==task.revisao||job.data()?.estado!=='enviado')return;
+  const links=current.linkAssinatura?db.collection('assinaturasCDC').doc(current.linkAssinatura):null;
+  const signed=links?await tx.get(links):null;
+  if(signed?.data()?.aceite)throw Error('A assinatura já foi recebida. Os documentos foram preservados.');
+  const changes=[];
+  for(const item of items){
+   const source=await tx.get(item.ref),target=simRef.collection('documentos').doc(item.id),old=await tx.get(target),data=source.data();
+   if(!task.slots.includes(item.id)||data.revisao!==task.revisao||!['excluir','substituir'].includes(data.acao))throw Error('Correção inválida.');
+   const fingerprint=old.exists?await digest(old.data().dataUrl||''):null;
+   if(fingerprint!==(task.originals[item.id]||null))throw Error('Um anexo foi alterado no painel durante a correção. Confira antes de receber o reenvio.');
+   if(data.acao==='substituir'&&(!['application/pdf','image/jpeg'].includes(data.tipo)||typeof data.dataUrl!=='string'||data.dataUrl.length>950000))throw Error('Arquivo de correção inválido.');
+   changes.push({target,slot:item.id,data});
+  }
+  const readings={...current.analiseDocumentos},sent=new Set(current.documentosEnviados||[]);
+  for(const {target,slot,data}of changes){
+   delete readings[slot];
+   if(data.acao==='excluir'){tx.delete(target);sent.delete(slot);}else{tx.set(target,{nome:data.nome,tipo:data.tipo,dataUrl:data.dataUrl,categoria:slot.split('__')[0],origemCorrecao:task.revisao});sent.add(slot);}
+  }
+  const analysis={...current.analiseCdc,questionario:{...current.analiseCdc?.questionario,documentosConferidos:false},conferencias:{},observacoes:'O cliente corrigiu os documentos. Confira os novos anexos e analise novamente.'};
+  delete analysis.resultado;delete analysis.decisao;delete analysis.snapshot;
+  tx.update(simRef,{analiseCdc:analysis,analiseDocumentos:readings,documentosEnviados:[...sent],status:'preanalise_recebida',linkAssinatura:null,correcaoRecebida:task.revisao});
+  if(signed?.exists)tx.delete(links);
+  tx.update(ref,{estado:'recebido',recebidoEm:fb.firestore.FieldValue.serverTimestamp()});
+  tx.update(db.collection('consultasCDC').doc(sim.consultaStatusId),{status:'Em análise',motivos:[],atualizadoEm:fb.firestore.FieldValue.serverTimestamp()});
+ });
+ return {...(await simRef.get()).data(),id:sim.id};
+}
+export async function mountCorrections(root,key,{db,fb}){
+ const ref=refFor(db,key);let snap;try{snap=await ref.get({source:'server'});}catch{return;}
+ if(!snap.exists)return;
+ const task=snap.data();
+ if(task.estado!=='aberto'){const p=document.createElement('p');p.textContent='Correção enviada. Aguarde a conferência da Crediti.';root.append(p);return;}
+ const section=document.createElement('section'),title=document.createElement('h3'),hint=document.createElement('p'),message=document.createElement('p'),submit=document.createElement('button');
+ title.textContent='Corrigir documentos';hint.textContent='Exclua o documento errado ou escolha o arquivo correto para substituí-lo. Depois, envie as correções. '+DOCUMENT_HINT;
+ submit.type='button';submit.className='btn btn-primary';submit.textContent='Enviar documentos corrigidos';message.setAttribute('role','status');section.append(title,hint);
+ const changes=new Map(),controls=[];
+ for(const slot of task.slots){
+  const row=document.createElement('div'),label=document.createElement('p'),file=document.createElement('input'),remove=document.createElement('button'),undo=document.createElement('button'),state=document.createElement('p');
+  label.textContent=(task.names?.[slot]?task.names[slot]+' • ':'')+(slot==='rgVerso'?'Identidade: verso':groups[slot.split('__')[0]])+(slot.includes('__')?' • anexo '+slot.split('__')[1]:'');
+  file.type='file';file.accept=DOCUMENT_ACCEPT;file.setAttribute('aria-label','Substituir '+label.textContent);
+  remove.type=undo.type='button';remove.className=undo.className='btn btn-outline';remove.textContent='Excluir documento';undo.textContent='Desfazer alteração';remove.hidden=!task.originals[slot];undo.hidden=true;
+  file.onchange=()=>{if(file.files[0]){changes.set(slot,{file:file.files[0]});state.textContent='Novo arquivo: '+file.files[0].name;undo.hidden=false;}else{changes.delete(slot);state.textContent='';undo.hidden=true;}};
+  remove.onclick=()=>{changes.set(slot,{acao:'excluir'});file.value='';state.textContent='Marcado para exclusão. Escolha o arquivo correto acima para substituir.';undo.hidden=false;};
+  undo.onclick=()=>{changes.delete(slot);file.value='';state.textContent='';undo.hidden=true;};
+  row.append(label,file,remove,undo,state);section.append(row);controls.push(file,remove,undo);
+ }
+ section.append(submit,message);root.append(section);
+ submit.onclick=async()=>{
+  if(!changes.size){message.textContent='Selecione um arquivo para substituir ou marque um documento para excluir.';return;}
+  controls.forEach(e=>e.disabled=true);submit.disabled=true;message.textContent='Enviando correções…';
+  try{
+   const prepared=[];
+   for(const [slot,change]of changes){let data={revisao:task.revisao,acao:'excluir'};if(change.file){const file=await prepareDocument(change.file);data={...data,...file,nome:String(file.nome).replace(/[<>"'`&]/g,'').slice(0,160),acao:'substituir'};}prepared.push([slot,data]);}
+   // One atomic commit prevents partially sent corrections or leftovers from retries.
+   const batch=db.batch();for(const [slot,data]of prepared)batch.set(ref.collection('documentos').doc(slot),data);
+   batch.update(ref,{estado:'enviado',itens:prepared.map(([slot])=>slot),enviadoEm:fb.firestore.FieldValue.serverTimestamp()});await batch.commit();
+   section.replaceChildren();const ok=document.createElement('h3'),text=document.createElement('p');ok.textContent='Documentos corrigidos enviados';text.textContent='A Crediti vai conferir os arquivos novamente. O reenvio não representa aprovação.';section.append(ok,text);
+  }catch(error){message.textContent=error.code==='permission-denied'?'Esta correção não está mais disponível. Consulte a proposta novamente.':error.message;controls.forEach(e=>e.disabled=false);submit.disabled=false;}
+ };
+}

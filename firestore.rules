@@ -179,6 +179,41 @@ service cloud.firestore {
         && resource.data.status in ['Em análise','Pendente','Pré-aprovada','Recusada','Contratada']
         && resource.data.expiraEm > request.time;
     }
+    match /correcoesCDC/{key} {
+      function activeCorrection() {
+        let status = get(/databases/$(database)/documents/consultasCDC/$(key)).data;
+        return key.matches('^[a-f0-9]{64}$') && status.status == 'Pendente' && status.expiraEm > request.time;
+      }
+      allow read, write: if admin();
+      allow get: if activeCorrection();
+      allow update: if activeCorrection()
+        && resource.data.estado == 'aberto'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','enviadoEm','itens'])
+        && request.resource.data.estado == 'enviado'
+        && request.resource.data.enviadoEm == request.time
+        && request.resource.data.itens is list
+        && request.resource.data.itens.size() > 0 && request.resource.data.itens.size() <= 21
+        && request.resource.data.itens.hasOnly(resource.data.slots);
+      match /documentos/{slot} {
+        function validCorrectionFile() {
+          let parent = get(/databases/$(database)/documents/correcoesCDC/$(key)).data;
+          let after = getAfter(/databases/$(database)/documents/correcoesCDC/$(key)).data;
+          let file = request.resource.data;
+          return parent.estado == 'aberto' && after.estado == 'enviado'
+            && after.enviadoEm == request.time && slot in after.itens && slot in parent.slots
+            && file.revisao == parent.revisao
+            && ((file.acao == 'excluir' && file.keys().hasOnly(['revisao','acao']))
+              || (file.acao == 'substituir'
+                && file.keys().hasOnly(['revisao','acao','nome','tipo','dataUrl'])
+                && file.nome is string && file.nome.size() > 0 && file.nome.size() <= 160
+                && file.dataUrl is string && file.dataUrl.size() <= 950000
+                && ((file.tipo == 'application/pdf' && file.dataUrl.matches('^data:application/pdf;base64,JVBER[A-Za-z0-9+/=]+$'))
+                  || (file.tipo == 'image/jpeg' && file.dataUrl.matches('^data:image/jpeg;base64,/9j/[A-Za-z0-9+/=]+$')))));
+        }
+        allow read, write: if admin();
+        allow create, update: if activeCorrection() && validCorrectionFile();
+      }
+    }
     match /{document=**} {
       allow read, write: if false;
     }

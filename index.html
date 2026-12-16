@@ -547,7 +547,7 @@ window.gerarCodigoConsultaCDC=async function(id){
   if(button)button.disabled=true;
   try{
     if(!isCdcAdmin())throw Error('Entre como administrador.');
-    const module=await import('./cdc-status.mjs?v=20261120-pdf-v14');
+    const module=await import('./cdc-status.mjs?v=20261216-correcoes');
     const code=await module.issueCode(id,{db,fb:firebase});
     const box=document.getElementById('codigo-consulta-salva');box.innerHTML='';
     const p=document.createElement('p');p.className='hint';p.textContent='Novo código gerado. O anterior foi cancelado. Envie este código ao cliente junto do endereço abaixo. Válido por 90 dias.';
@@ -652,7 +652,7 @@ async function saveSim(sim){
         sim.linkAssinatura=null;
       }else{sim.linkAssinatura=before.linkAssinatura;if(before.encargosAtraso)sim.encargosAtraso=before.encargosAtraso;}
     }
-    const statusModule=await import('./cdc-status.mjs?v=20261120-pdf-v14');
+    const statusModule=await import('./cdc-status.mjs?v=20261216-correcoes');
     await db.runTransaction(async tx=>{
       const ref=db.collection('simulacoes').doc(sim.id),latest=await tx.get(ref);
       if(latest.exists && latest.data().linkAssinatura && !signatureProposalChanged(latest.data(),sim) && !(latest.data().aceite&&!sim.aceite)){sim.linkAssinatura=latest.data().linkAssinatura;if(latest.data().encargosAtraso)sim.encargosAtraso=latest.data().encargosAtraso;}
@@ -665,6 +665,8 @@ async function saveSim(sim){
       }else{delete sim.consultaStatusId;}
       tx.set(ref,sim);
     });
+    const corrections=await import('./cdc-corrections.mjs?v=20261216-correcoes');
+    await corrections.syncCorrection(sim,{db,fb:firebase});
     return true;
   }catch(e){
     console.error('Erro saveSim:', e);
@@ -684,7 +686,8 @@ async function loadSim(id){
   try{
     const doc = await db.collection('simulacoes').doc(id).get();
     if(!doc.exists)return null;
-    let data=doc.data();
+    let data={...doc.data(),id};
+    if(isCdcAdmin()&&data.consultaStatusId){const corrections=await import('./cdc-corrections.mjs?v=20261216-correcoes');data=await corrections.receiveCorrections(data,{db,fb:firebase});await corrections.syncCorrection(data,{db,fb:firebase});}
     if(data.linkPreanalise && isCdcAdmin()){try{const module=await import('./cdc-preanalise.mjs?v=20261125-formatos-v17');data=await module.receiveSubmission(data,{db});}catch(e){toast('Não foi possível receber a pré-análise: '+e.message);}}
 
     if(data.linkAssinatura && !data.aceite && isCdcAdmin()){
@@ -727,7 +730,7 @@ async function listSims(){
   }
   try{
     const snap = await db.collection('simulacoes').orderBy('criadoEm','desc').get();
-    return await Promise.all(snap.docs.map(d=>{const s=d.data();return (s.linkAssinatura||s.linkPreanalise)&&!s.aceite?loadSim(d.id):s;})).then(rows=>rows.filter(Boolean));
+    return await Promise.all(snap.docs.map(d=>{const s=d.data();return (s.linkAssinatura||s.linkPreanalise||s.consultaStatusId)&&!s.aceite?loadSim(d.id):s;})).then(rows=>rows.filter(Boolean));
   }catch(e){
     console.error('Erro listSims:', e);
     return [];
@@ -821,7 +824,7 @@ async function renderInner(){
   const route = getRoute();
   const app = document.getElementById('app');
   if(!cdcAuthReady){ app.innerHTML = '<div class="wrap"><div class="card">Verificando acesso…</div></div>'; return; }
-  if(route.view==='consulta'){const module=await import('./cdc-status.mjs?v=20261120-pdf-v14');module.mountStatus(app,{db});return;}
+  if(route.view==='consulta'){const module=await import('./cdc-status.mjs?v=20261216-correcoes');module.mountStatus(app,{db,fb:firebase});return;}
   if(route.view==='preanalise'){const module=await import('./cdc-preanalise.mjs?v=20261125-formatos-v17');await module.mountCustomer(app,route.id,{db,fb:firebase,logo:LOGO_DATAURL});return;}
   if(route.view==='cliente' && /^[a-f0-9]{64}$/.test(route.id)){app.innerHTML=await viewCliente(route.id);wireCustomerFields();return;}
   if(!isCdcAdmin()) { renderCdcLogin(app); return; }
@@ -1264,12 +1267,12 @@ function onCalcularDecimoTerceiro(){
 }
 
 async function viewPainel(){
-  const {publicStatus}=await import('./cdc-status.mjs?v=20261120-pdf-v14');
+  const {publicStatus}=await import('./cdc-status.mjs?v=20261216-correcoes');
   const sims = await listSims();
   // Repair old protected projections without changing decisions, codes or expiry.
   if(firebaseOk && isCdcAdmin()){
     void (async()=>{
-      const module=await import('./cdc-status.mjs?v=20261120-pdf-v14');
+      const module=await import('./cdc-status.mjs?v=20261216-correcoes');
       let failed=false;
       for(const sim of sims.filter(s=>s.id&&s.consultaStatusId)){
         try{await module.syncStatus(sim.id,{db,fb:firebase});}catch{failed=true;}
@@ -1325,7 +1328,7 @@ window.abrirPaginaDetalhe = function(id){
 window.abrirDetalhe = async function(id){
   const s = await loadSim(id);
   if(s?.consultaStatusId && isCdcAdmin()){
-    try{const statusModule=await import('./cdc-status.mjs?v=20261120-pdf-v14');await statusModule.syncStatus(id,{db,fb:firebase});}
+    try{const statusModule=await import('./cdc-status.mjs?v=20261216-correcoes');await statusModule.syncStatus(id,{db,fb:firebase});}
     catch(e){toast('Não foi possível atualizar a consulta do cliente. Tente salvar a ficha novamente.');}
   }
   const detalheEl = document.getElementById('detalhe');
