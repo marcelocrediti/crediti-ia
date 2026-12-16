@@ -128,7 +128,8 @@ service cloud.firestore {
       function validResponse(r) {
         return r is map
           && r.keys().hasAll(['cpf','telefone','email','endereco','profissao','renda','despesas','outrasParcelas','restricao','cpfNaIdentidade','consentimento','arquivos'])
-          && r.keys().hasOnly(['cpf','telefone','email','endereco','profissao','renda','despesas','outrasParcelas','restricao','cpfNaIdentidade','consentimento','arquivos','residenciaTitular','residenciaJustificativa'])
+          && r.keys().hasOnly(['cpf','telefone','email','endereco','profissao','renda','despesas','outrasParcelas','restricao','cpfNaIdentidade','consentimento','arquivos','residenciaTitular','residenciaJustificativa','cadastro'])
+          && (!r.keys().hasAny(['cadastro']) || (validCadastro(r.cadastro) && r.cadastro.cpf == r.cpf))
           && ((!r.keys().hasAny(['residenciaTitular','residenciaJustificativa'])) ||
             (r.keys().hasAll(['residenciaTitular','residenciaJustificativa'])
             && r.residenciaTitular in ['proprio','terceiro']

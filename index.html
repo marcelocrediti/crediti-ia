@@ -563,7 +563,7 @@ window.renovarPreanaliseCDC=async function(id){
   if(button)button.disabled=true;
   try{
     const s=await loadSim(id);
-    const module=await import('./cdc-preanalise.mjs?v=20261216-24h');
+    const module=await import('./cdc-preanalise.mjs?v=20261216-ficha-completa');
     if(!module.validCpf(s.dadosCliente?.cpf)){
       toast('Informe um CPF válido nos dados do cliente antes de gerar o link da ficha.');
       return;
@@ -688,7 +688,7 @@ async function loadSim(id){
     if(!doc.exists)return null;
     let data={...doc.data(),id};
     if(isCdcAdmin()&&data.consultaStatusId){const corrections=await import('./cdc-corrections.mjs?v=20261216-reanalise-explicita');data=await corrections.receiveCorrections(data,{db,fb:firebase});await corrections.syncCorrection(data,{db,fb:firebase});}
-    if(data.linkPreanalise && isCdcAdmin()){try{const module=await import('./cdc-preanalise.mjs?v=20261216-24h');data=await module.receiveSubmission(data,{db});}catch(e){toast('Não foi possível receber a pré-análise: '+e.message);}}
+    if(data.linkPreanalise && isCdcAdmin()){try{const module=await import('./cdc-preanalise.mjs?v=20261216-ficha-completa');data=await module.receiveSubmission(data,{db});}catch(e){toast('Não foi possível receber a pré-análise: '+e.message);}}
 
     if(data.linkAssinatura && !data.aceite && isCdcAdmin()){
       const ref=db.collection('simulacoes').doc(id),linkRef=db.collection('assinaturasCDC').doc(data.linkAssinatura);
@@ -825,7 +825,7 @@ async function renderInner(){
   const app = document.getElementById('app');
   if(!cdcAuthReady){ app.innerHTML = '<div class="wrap"><div class="card">Verificando acesso…</div></div>'; return; }
   if(route.view==='consulta'){const module=await import('./cdc-status.mjs?v=20261216-reanalise-explicita');module.mountStatus(app,{db,fb:firebase});return;}
-  if(route.view==='preanalise'){const module=await import('./cdc-preanalise.mjs?v=20261216-24h');await module.mountCustomer(app,route.id,{db,fb:firebase,logo:LOGO_DATAURL});return;}
+  if(route.view==='preanalise'){const module=await import('./cdc-preanalise.mjs?v=20261216-ficha-completa');await module.mountCustomer(app,route.id,{db,fb:firebase,logo:LOGO_DATAURL});return;}
   if(route.view==='cliente' && /^[a-f0-9]{64}$/.test(route.id)){app.innerHTML=await viewCliente(route.id);wireCustomerFields();return;}
   if(!isCdcAdmin()) { renderCdcLogin(app); return; }
   if(route.view === 'cliente'){
@@ -2390,7 +2390,7 @@ async function onCalcular(){
     if(!cdcProntoParaEnviar())return;
     preButton.disabled=true;preButton.textContent='Gerando link protegido…';
     try{
-      const module=await import('./cdc-preanalise.mjs?v=20261216-24h');
+      const module=await import('./cdc-preanalise.mjs?v=20261216-ficha-completa');
       if(!module.validCpf(window.__simTemp.dadosCliente?.cpf))throw Error('Preencha um CPF válido e clique em Calcular simulação novamente.');
       await saveSim(window.__simTemp);
       const link=await module.createLink(window.__simTemp,{db,fb:firebase});
