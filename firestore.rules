@@ -15,7 +15,81 @@ service cloud.firestore {
     match /contadoresCCB/{id} {
       allow read, write: if admin();
     }
+    function validCadastro(d) {
+      return d is map
+        && d.keys().hasOnly(['nome', 'cpf', 'rg', 'nascimento', 'nomePai', 'nomeMae', 'profissao', 'renda', 'escolaridade', 'telefone', 'email', 'endereco', 'pix', 'pixTipo', 'enderecoEstruturado'])
+        && d.keys().hasAll(['nome', 'cpf', 'rg', 'nascimento', 'nomePai', 'nomeMae', 'profissao', 'renda', 'escolaridade', 'telefone', 'email', 'endereco', 'pix', 'pixTipo', 'enderecoEstruturado'])
+        && d.nome is string
+        && d.nome.size() > 0
+        && d.nome.size() <= 160
+        && d.cpf is string
+        && d.cpf.size() > 0
+        && d.cpf.size() <= 160
+        && d.rg is string
+        && d.rg.size() > 0
+        && d.rg.size() <= 160
+        && d.nascimento is string
+        && d.nascimento.size() > 0
+        && d.nascimento.size() <= 160
+        && d.nomePai is string
+        && d.nomePai.size() > 0
+        && d.nomePai.size() <= 160
+        && d.nomeMae is string
+        && d.nomeMae.size() > 0
+        && d.nomeMae.size() <= 160
+        && d.profissao is string
+        && d.profissao.size() > 0
+        && d.profissao.size() <= 160
+        && d.renda is string
+        && d.renda.size() > 0
+        && d.renda.size() <= 160
+        && d.escolaridade is string
+        && d.escolaridade.size() > 0
+        && d.escolaridade.size() <= 160
+        && d.telefone is string
+        && d.telefone.size() > 0
+        && d.telefone.size() <= 160
+        && d.email is string
+        && d.email.size() > 0
+        && d.email.size() <= 160
+        && d.endereco is string
+        && d.endereco.size() > 0
+        && d.endereco.size() <= 1000
+        && d.pix is string
+        && d.pix.size() > 0
+        && d.pix.size() <= 160
+        && d.pixTipo is string
+        && d.pixTipo.size() > 0
+        && d.pixTipo.size() <= 160
+        && d.cpf.matches('^[0-9]{11}$')
+        && d.pixTipo in ['aleatoria','cpf','email','telefone']
+        && d.enderecoEstruturado is map
+        && d.enderecoEstruturado.keys().hasOnly(['cep','rua','numero','bairro','complemento','cidade','uf'])
+        && d.enderecoEstruturado.keys().hasAll(['cep','rua','numero','bairro','complemento','cidade','uf'])
+        && d.enderecoEstruturado.cep is string
+        && d.enderecoEstruturado.cep.size() <= 160
+        && d.enderecoEstruturado.rua is string
+        && d.enderecoEstruturado.rua.size() <= 160
+        && d.enderecoEstruturado.numero is string
+        && d.enderecoEstruturado.numero.size() <= 160
+        && d.enderecoEstruturado.bairro is string
+        && d.enderecoEstruturado.bairro.size() <= 160
+        && d.enderecoEstruturado.complemento is string
+        && d.enderecoEstruturado.complemento.size() <= 160
+        && d.enderecoEstruturado.cidade is string
+        && d.enderecoEstruturado.cidade.size() <= 160
+        && d.enderecoEstruturado.uf is string
+        && d.enderecoEstruturado.uf.size() <= 160;
+    }
     match /assinaturasCDC/{token} {
+      allow update: if token.matches('^[a-f0-9]{64}$')
+        && resource.data.expiraEm > request.time
+        && resource.data.aceite == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cadastro','cadastroEm'])
+        && request.resource.data.cadastroEm == request.time
+        && validCadastro(request.resource.data.cadastro)
+        && request.resource.data.cadastro.cpf == get(/databases/$(database)/documents/simulacoes/$(resource.data.simId)).data.dadosCliente.cpf;
+
       allow read, write: if admin();
       allow get: if token.matches('^[a-f0-9]{64}$')
         && resource.data.expiraEm > request.time
@@ -25,6 +99,7 @@ service cloud.firestore {
         && resource.data.aceite == null
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aceite','assinadoEm'])
         && request.resource.data.assinadoEm == request.time
+        && (!resource.data.proposta.keys().hasAny(['cadastroObrigatorio']) || validCadastro(resource.data.cadastro))
         && request.resource.data.aceite is map
         && request.resource.data.aceite.keys().hasOnly(['timestamp','foto','geo','endereco'])
         && request.resource.data.aceite.timestamp is int
@@ -109,5 +184,6 @@ service cloud.firestore {
     }
   }
 }
+
 
 

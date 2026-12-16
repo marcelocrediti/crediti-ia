@@ -21,7 +21,7 @@ export async function readPublicSignature({projectId,token,fetcher=fetch,timeout
   const data=fields((await response.json()).fields||{});
   if(data.aceite||!data.expiraEm||data.expiraEm.toMillis()<=Date.now())throw Object.assign(Error('Este link já foi encerrado ou expirou. Peça à Crediti um novo link de assinatura.'),{code:'signature-closed'});
   if(!data.proposta||typeof data.proposta.cliente!=='string')throw Object.assign(Error('A proposta deste link está incompleta. Peça à Crediti para verificar a contratação.'),{code:'signature-data'});
-  return {...data.proposta,encargosAtraso:data.proposta.encargosAtraso||LEGACY_LATE_CHARGES,id:token,aceite:null};
+  return {...data.proposta,dadosCliente:data.cadastro||data.proposta.dadosCliente||{},encargosAtraso:data.proposta.encargosAtraso||LEGACY_LATE_CHARGES,id:token,aceite:null};
  }catch(e){if(e.code?.startsWith('signature-'))throw e;throw Object.assign(Error('Não foi possível carregar a proposta neste momento. Toque em Tentar novamente. Isso não significa que a simulação foi excluída.'),{code:'signature-service'});}
  finally{clearTimeout(timer);}
 }
@@ -47,7 +47,7 @@ export async function ensureSignatureLink({db,fb,sim,uid,now=()=>Date.now(),newT
    if(data.aceite)throw Error('A assinatura já foi recebida. Atualize a ficha para visualizar.');
    if(data.simId===sim.id&&data.expiraEm?.toMillis()>now())return current.linkAssinatura;
   }
-  const proposta={encargosAtraso:{...CURRENT_LATE_CHARGES}};
+  const proposta={cadastroObrigatorio:true,encargosAtraso:{...CURRENT_LATE_CHARGES},dadosCliente:current.dadosCliente||{}};
   for(const key of ['cliente','valor','prazo','parcela','taxa','cet','dataPrimeira','dataUltima','produto','tipo','salarioBruto','parcela13','inssAplicado'])if(current[key]!==undefined)proposta[key]=current[key];
   tx.set(db.collection('assinaturasCDC').doc(candidate),{proposta,simId:sim.id,aceite:null,expiraEm:fb.firestore.Timestamp.fromMillis(now()+7*86400000)});
   if(old?.exists)tx.update(oldRef,{expiraEm:fb.firestore.Timestamp.fromMillis(0)});
@@ -55,3 +55,4 @@ export async function ensureSignatureLink({db,fb,sim,uid,now=()=>Date.now(),newT
   return candidate;
  });
 }
+

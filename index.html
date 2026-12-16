@@ -594,14 +594,14 @@ async function criarLinkCDC(s){
     // The saved decision and its evidence govern this contract.
     if(s.analiseCdc?.decisao?.status==='Recusada')throw new Error('Ficha recusada. Revise a decisão no painel antes de continuar.');
     if(s.analiseCdc?.decisao?.status!=='Aprovada')throw new Error('Confirme a aprovação da ficha antes de informar o Pix e gerar o link.');
-    if(!s.dadosCliente?.pix?.trim())throw new Error('Ficha aprovada. Informe a chave Pix do cliente em Continuar contratação.');
+
     if(s.analiseCdc?.decisao?.status==='Aprovada'){
       if(s.analiseCdc?.decisao?.status!=='Aprovada')throw new Error('Abra a proposta, conclua a análise e confirme a aprovação antes de gerar o link.');
       const {creditSnapshot,createReviewContext}=await import('./cdc-review.mjs?v=20261210-pages-v5');
       if(s.analiseCdc.snapshot!==await creditSnapshot(s,createReviewContext({db,auth:firebase.auth()})))throw new Error('Os dados da avaliação mudaram. Clique em Confirmar aprovação para atualizar antes de finalizar.');
     }
   }
-  const {ensureSignatureLink}=await import('./cdc-signature.mjs?v=20261202-data-v19');
+  const {ensureSignatureLink}=await import('./cdc-signature.mjs?v=20261216-cadastro');
   return ensureSignatureLink({db,fb:firebase,sim:s,uid:firebase.auth().currentUser.uid});
 }
 const signatureRequests=new Map();
@@ -626,7 +626,7 @@ window.copiarLinkAssinatura=async function(button){
 };
 async function saveSim(sim){
   if(getRoute().view==='cliente' && /^[a-f0-9]{64}$/.test(sim.id)){
-    const {signatureAcceptance}=await import('./cdc-signature.mjs?v=20261202-data-v19');
+    const {signatureAcceptance}=await import('./cdc-signature.mjs?v=20261216-cadastro');
     await db.collection('assinaturasCDC').doc(sim.id).update({aceite:signatureAcceptance(sim.aceite),assinadoEm:firebase.firestore.FieldValue.serverTimestamp()});
     return true;
   }
@@ -635,7 +635,7 @@ async function saveSim(sim){
     return true;
   }
   try{
-    const {signatureProposalChanged}=await import('./cdc-signature.mjs?v=20261202-data-v19');
+    const {signatureProposalChanged}=await import('./cdc-signature.mjs?v=20261216-cadastro');
     const previous=await db.collection('simulacoes').doc(sim.id).get();
     if(previous.exists && previous.data().linkPreanalise){
       const before=previous.data();
@@ -675,7 +675,7 @@ async function saveSim(sim){
 }
 async function loadSim(id){
   if(getRoute().view==='cliente' && /^[a-f0-9]{64}$/.test(id)){
-    const {readPublicSignature}=await import('./cdc-signature.mjs?v=20261202-data-v19');
+    const {readPublicSignature}=await import('./cdc-signature.mjs?v=20261216-cadastro');
     return readPublicSignature({projectId:firebaseConfig.projectId,token:id});
   }
   if(!firebaseOk){
@@ -687,6 +687,21 @@ async function loadSim(id){
     let data=doc.data();
     if(data.linkPreanalise && isCdcAdmin()){try{const module=await import('./cdc-preanalise.mjs?v=20261125-formatos-v17');data=await module.receiveSubmission(data,{db});}catch(e){toast('Não foi possível receber a pré-análise: '+e.message);}}
 
+    if(data.linkAssinatura && !data.aceite && isCdcAdmin()){
+      const ref=db.collection('simulacoes').doc(id),linkRef=db.collection('assinaturasCDC').doc(data.linkAssinatura);
+      await db.runTransaction(async tx=>{
+        const current=await tx.get(ref),link=await tx.get(linkRef);
+        const saved=current.data(),record=link.data();
+        if(!record?.cadastro||saved.aceite||saved.linkAssinatura!==data.linkAssinatura)return;
+        const revision=record.cadastroEm?.toMillis();
+        if(!revision||saved.cadastroClienteRecebidoEm===revision)return;
+        const {validateCustomerData}=await import('./cdc-customer-data.mjs?v=20261216-cadastro');
+        let cadastro;try{cadastro=validateCustomerData(record.cadastro);}catch{return;}
+        if(String(cadastro.cpf).replace(/\D/g,'')!==String(saved.dadosCliente?.cpf||'').replace(/\D/g,''))throw Error('CPF do cadastro não corresponde à ficha.');
+        tx.update(ref,{dadosCliente:{...saved.dadosCliente,...cadastro},cliente:cadastro.nome,cadastroClienteRecebidoEm:revision,cadastroClienteOrigem:data.linkAssinatura});
+      });
+      data=(await ref.get()).data();
+    }
     if(data.linkAssinatura && !data.aceite && isCdcAdmin()){
       const link=await db.collection('assinaturasCDC').doc(data.linkAssinatura).get();
       if(link.exists && link.data().aceite){
@@ -808,7 +823,7 @@ async function renderInner(){
   if(!cdcAuthReady){ app.innerHTML = '<div class="wrap"><div class="card">Verificando acesso…</div></div>'; return; }
   if(route.view==='consulta'){const module=await import('./cdc-status.mjs?v=20261120-pdf-v14');module.mountStatus(app,{db});return;}
   if(route.view==='preanalise'){const module=await import('./cdc-preanalise.mjs?v=20261125-formatos-v17');await module.mountCustomer(app,route.id,{db,fb:firebase,logo:LOGO_DATAURL});return;}
-  if(route.view==='cliente' && /^[a-f0-9]{64}$/.test(route.id)){app.innerHTML=await viewCliente(route.id);return;}
+  if(route.view==='cliente' && /^[a-f0-9]{64}$/.test(route.id)){app.innerHTML=await viewCliente(route.id);wireCustomerFields();return;}
   if(!isCdcAdmin()) { renderCdcLogin(app); return; }
   if(route.view === 'cliente'){
     app.innerHTML = await viewCliente(route.id);
@@ -1864,53 +1879,9 @@ async function viewContratar(id){
   <div class="wrap">
   <header class="top"><img src="${LOGO_DATAURL}"><div><div class="brand-name">CDC Crediti</div><div class="brand-sub">${nomeProduto(s)} — ${s.cliente}</div></div></header>
   <div class="card" id="step1">
-    <h2>${s.analiseCdc?.decisao?.status==='Aprovada'?'Complete o cadastro aprovado':'Dados do cliente'}</h2>
-    <p class="hint">Preencha os dados para dar continuidade à contratação.</p>
-    <label>Nome completo</label><input type="text" id="dc-nome" value="${s.cliente}" readonly>
-    <div class="row2">
-      <div><label>CPF</label><input type="text" id="dc-cpf" value="${formatCpf(d.cpf)}" placeholder="000.000.000-00"></div>
-      <div><label>RG</label><input type="text" id="dc-rg" value="${d.rg||''}"></div>
-    </div>
-    <label>Data de nascimento</label><input type="date" id="dc-nasc" value="${d.nascimento||''}">
-    <div class="row2">
-      <div><label>Nome do pai</label><input type="text" id="dc-pai" value="${d.nomePai||''}"></div>
-      <div><label>Nome da mãe</label><input type="text" id="dc-mae" value="${d.nomeMae||''}"></div>
-    </div>
-    <div class="row2">
-      <div><label>Profissão</label><input type="text" id="dc-prof" value="${d.profissao||''}"></div>
-      <div><label>Renda mensal (R$)</label><input type="text" inputmode="numeric" id="dc-renda" value="${d.renda||''}" placeholder="1.500,00"></div>
-    </div>
-    <label>Escolaridade</label><input type="text" id="dc-escola" value="${d.escolaridade||''}" placeholder="Ex: Ensino médio completo">
-    <div class="row2">
-      <div><label>Telefone</label><input type="text" id="dc-tel" value="${formatTelefone(d.telefone)}" placeholder="(85) 90000-0000"></div>
-      <div><label>E-mail</label><input type="text" id="dc-email" value="${d.email||''}"></div>
-    </div>
-
-    <label style="margin-top:18px;">Endereço</label>
-    <div class="row2">
-      <div><label>CEP</label><input type="text" inputmode="numeric" id="dc-cep" value="${(d.enderecoEstruturado&&d.enderecoEstruturado.cep)||''}" placeholder="00000-000"></div>
-      <div style="display:flex;align-items:flex-end;"><span id="cep-status" class="hint" style="margin:0 0 12px;"></span></div>
-    </div>
-    <label>Rua</label><input type="text" id="dc-rua" value="${(d.enderecoEstruturado&&d.enderecoEstruturado.rua)||''}">
-    <div class="row2">
-      <div><label>Número</label><input type="text" inputmode="numeric" id="dc-numero" value="${(d.enderecoEstruturado&&d.enderecoEstruturado.numero)||''}"></div>
-      <div><label>Bairro</label><input type="text" id="dc-bairro" value="${(d.enderecoEstruturado&&d.enderecoEstruturado.bairro)||''}"></div>
-    </div>
-    <label>Complemento</label><input type="text" id="dc-complemento" value="${(d.enderecoEstruturado&&d.enderecoEstruturado.complemento)||''}" placeholder="Casa, apto, ponto de referência (opcional)">
-    <div class="row2">
-      <div><label>Cidade</label><input type="text" id="dc-cidade" value="${(d.enderecoEstruturado&&d.enderecoEstruturado.cidade)||''}"></div>
-      <div><label>UF</label><input type="text" id="dc-uf" value="${(d.enderecoEstruturado&&d.enderecoEstruturado.uf)||''}" maxlength="2" style="text-transform:uppercase;"></div>
-    </div>
-
-    <h3 style="margin-top:18px;">Pix para recebimento</h3>
-    <label for="dc-pix-tipo">Tipo da chave Pix</label>
-    <select id="dc-pix-tipo">
-      <option value="">Selecione o tipo da chave</option>
-      ${Object.entries({aleatoria:'Chave aleatória',cpf:'CPF',email:'E-mail',telefone:'Telefone'}).map(([value,label])=>`<option value="${value}" ${d.pixTipo===value?'selected':''}>${label}</option>`).join('')}
-    </select>
-    <label for="dc-pix">Chave Pix do cliente</label>
-    <input type="text" id="dc-pix" value="${String(d.pix||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" placeholder="Informe a chave Pix para receber o crédito">
-    <p class="hint">Informe o tipo e a chave. Confira o titular antes de fazer o pagamento.</p>
+    <h2>${s.analiseCdc?.decisao?.status==='Aprovada'?'Confira o cadastro aprovado':'Dados do cliente'}</h2>
+    <p class="hint">O cliente pode preencher todos os dados pelo link após a aprovação. Aqui você pode conferir e corrigir o cadastro.</p>
+    ${(await import('./cdc-customer-data.mjs?v=20261216-cadastro')).customerFields(s)}
     <div class="result-box">
       <div class="step-title">Dados da simulação</div>
       <div class="kv"><span>Produto</span><b>${nomeProduto(s)}</b></div>
@@ -1963,7 +1934,7 @@ async function mountContratacaoReview(id){
       const step=document.getElementById('step1'),box=document.getElementById('pix-pos-aprovacao');
       if(step&&box){step.insertBefore(box,document.getElementById('btn-avancar'));step.querySelector('h2').textContent='Complete o cadastro aprovado';document.getElementById('btn-avancar').textContent='Salvar dados e continuar';}
       step?.scrollIntoView({behavior:'smooth',block:'start'});
-      toast('Aprovação confirmada. Complete o cadastro e informe a chave Pix.');
+      toast('Aprovação confirmada. Gere o link para o cliente preencher o cadastro e o Pix.');
     };
     const saveReview=async current=>{
       await saveSim(current);
@@ -2035,6 +2006,14 @@ function wireContratarEvents(id){
         if(!s) throw new Error('sim não encontrada');
         const {collectContractData}=await import('./cdc-contract.mjs?v=20261210-pix-v1');
         s.dadosCliente=collectContractData(s.dadosCliente,key=>document.getElementById(key)?.value);
+        if(s.dadosCliente.nome)s.cliente=s.dadosCliente.nome;
+        if(beforeCorrection.aceite){
+          const {signatureProposalChanged}=await import('./cdc-signature.mjs?v=20261216-cadastro');
+          if(signatureProposalChanged(beforeCorrection,s)){
+            if(!confirm('Salvar estas correções exige uma nova assinatura do cliente. Continuar?')){btnAvancar.disabled=false;btnAvancar.textContent='Avançar';return;}
+            s.aceite=null;s.status='aguardando_cliente';
+          }
+        }
         await saveSim(s);
         document.getElementById('step2').style.display = 'block';
         await mountContratacaoReview(id);
@@ -2100,8 +2079,8 @@ function wireContratarEvents(id){
           if(s.analiseCdc?.decisao?.status!=='Aprovada')throw new Error('Conclua a pré-análise e confirme a aprovação antes de continuar.');
           const {collectContractData,missingContractData}=await import('./cdc-contract.mjs?v=20261210-pix-v1');
           s.dadosCliente=collectContractData(s.dadosCliente,key=>document.getElementById(key)?.value);
-          const missing=missingContractData(s.dadosCliente);
-          if(missing.length){document.getElementById('step1').scrollIntoView({behavior:'smooth'});throw new Error('Complete o cadastro: '+missing.join(', ')+'.');}
+        if(s.dadosCliente.nome)s.cliente=s.dadosCliente.nome;
+          // The customer completes the remaining registration on the approved link.
           await saveSim(s);
         }
         const token=await criarLinkCDC(s);
@@ -2110,7 +2089,7 @@ function wireContratarEvents(id){
           ? `<div class="link-box" data-signature-link><input readonly value="${url}" id="link-cliente-final"><button class="btn btn-outline btn-sm" onclick="copiarLinkAssinatura(this)">Copiar</button></div>`
           : linkIndisponivelHtml() + `<button class="btn btn-outline" onclick="location.hash='cliente/${s.id}'">Pré-visualizar como o cliente</button>`;
         document.getElementById('link-final').innerHTML = `
-          <div class="card final-ok">Contratação finalizada. Envie o link para o cliente assinar com a foto e o aceite. O contrato, os dados e os documentos permanecem salvos na ficha.</div>
+          <div class="card final-ok">Link preparado. Envie ao cliente para completar o cadastro, informar o Pix e assinar com a foto e o aceite. O contrato, os dados e os documentos permanecem salvos na ficha.</div>
           <div class="card">
             ${linkBlock}
             <button class="btn btn-outline" onclick="gerarPDF('${s.id}')">Baixar contrato, documentos e aprovação em PDF</button>
@@ -2124,7 +2103,7 @@ function wireContratarEvents(id){
           const digits = whatsDigits(document.getElementById('wa-numero-final').value);
           if(!digits || digits.length < 12){ toast('Informe um número de WhatsApp válido com DDD.'); return; }
           const linkTxt = url ? (' '+url) : '';
-          const texto = `Olá ${s.cliente}! Finalize sua contratação de ${nomeProduto(s)} da Crediti neste link:${linkTxt}`;
+          const texto = `Olá ${s.cliente}! Complete seus dados, informe o Pix e finalize sua contratação de ${nomeProduto(s)} da Crediti neste link:${linkTxt}`;
           window.open(`https://wa.me/${digits}?text=${encodeURIComponent(texto)}`, '_blank');
         };
         btnConcluir.textContent = 'Concluído ✓';
@@ -2178,16 +2157,31 @@ async function viewCliente(id){
     <div class="kv"><span>Taxa de juros</span><b>${s.taxa}% a.m.</b></div>
     <div class="kv"><span>CET</span><b>${(s.cet||0).toFixed(2)}% a.m.</b></div>
     <div class="disclaimer">Estas condições estão sujeitas à análise de crédito e podem ser alteradas após a avaliação cadastral. ${isDecimoTerceiro(s)?'O valor da 2ª parcela pode variar por IRRF e outros ajustes da folha. ':''}${lateChargeClause(s)}</div>
+    <h2>Complete e confira seu cadastro</h2>
+    <p class="hint">Preencha os dados abaixo. A Crediti receberá sua ficha completa para conferência.</p>
+    ${(await import('./cdc-customer-data.mjs?v=20261216-cadastro')).customerFields(s,{customer:true})}
+    <p id="cadastro-message" role="status"></p>
     <div class="accept-box">
       <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;">
         <input type="checkbox" id="chk-aceite" style="margin-top:3px;">
         <span>Li e estou de acordo com os valores, prazo, taxa e encargos apresentados acima. Autorizo a captura de foto e localização para fins de assinatura digital desta proposta.</span>
       </label>
     </div>
-    <button class="btn btn-primary" id="btn-aceitar" disabled>Aceitar e continuar</button>
+    <button class="btn btn-primary" id="btn-aceitar" disabled>Salvar dados e continuar</button>
   </div>
   <div id="fluxo-assinatura"></div>
   `;
+}
+
+function wireCustomerFields(){
+  wireTelefoneMask(document.getElementById('dc-tel'));
+  wireCpfMask(document.getElementById('dc-cpf'));
+  wireMoedaMask(document.getElementById('dc-renda'));
+  wireCepMask(document.getElementById('dc-cep'),address=>{
+    for(const key of ['rua','bairro','cidade','uf']){
+      const el=document.getElementById('dc-'+key);if(el&&!el.value)el.value=address[key]||'';
+    }
+  });
 }
 
 // ---------- Wire events per view ----------
@@ -2476,8 +2470,19 @@ document.addEventListener('click', async (e)=>{
   if(e.target && e.target.id==='btn-aceitar'){
     const id = getRoute().id;
     e.target.disabled = true;
-    e.target.textContent = 'Abrindo câmera...';
-    await iniciarFluxoAssinatura(id);
+    e.target.textContent = 'Salvando seus dados...';
+    try {
+      const {collectCustomerData,saveCustomerRegistration}=await import('./cdc-customer-data.mjs?v=20261216-cadastro');
+      const data=collectCustomerData({},key=>document.getElementById(key)?.value);
+      await saveCustomerRegistration({db,fb:firebase,token:id,data});
+      document.querySelector('[data-customer-fields]').querySelectorAll('input,select').forEach(el=>el.disabled=true);
+      document.getElementById('chk-aceite').disabled=true;
+      document.getElementById('cadastro-message').textContent='Cadastro enviado à Crediti. Continue com sua foto para assinar.';
+      await iniciarFluxoAssinatura(id);
+    } catch(error) {
+      document.getElementById('cadastro-message').textContent=error.code==='permission-denied'?'Não foi possível salvar. Confira o CPF e se o link ainda está ativo.':error.message;
+      e.target.disabled=false;e.target.textContent='Salvar dados e continuar';
+    }
   }
 });
 
@@ -2922,6 +2927,7 @@ if(firebaseOk){
 </script>
 </body>
 </html>
+
 
 
 

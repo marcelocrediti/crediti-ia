@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {customerFields,collectCustomerData,validateCustomerData,saveCustomerRegistration} from '../cdc-customer-data.mjs';
+const fields={nome:'Pessoa Fictícia',cpf:'123.456.789-09',rg:'123456',nasc:'1990-01-01',pai:'Não consta',mae:'Mãe Fictícia',prof:'Autônomo',renda:'2.000,00',escola:'Ensino médio',tel:'(85) 99999-0000',email:'teste@example.com',cep:'62600-000',rua:'Rua Teste',numero:'S/N',bairro:'Centro',complemento:'',cidade:'Itapajé',uf:'ce',pix:'teste@example.com','pix-tipo':'email'};
+const d=collectCustomerData({},key=>fields[key.slice(3)]);
+assert.equal(validateCustomerData(d).cpf,'12345678909');assert.equal(d.enderecoEstruturado.uf,'CE');assert.equal(d.nomeMae,fields.mae);assert.equal(d.pixTipo,'email');
+assert.throws(()=>validateCustomerData({...d,pix:''}),/chave Pix/);
+assert.throws(()=>validateCustomerData({...d,nomeMae:''}),/filiação/);
+assert.throws(()=>validateCustomerData({...d,pixTipo:'aleatoria',pix:'incompleta'}),/aleatória/);
+assert(!('status' in collectCustomerData({status:'aprovada'},key=>fields[key.slice(3)])));
+assert(!customerFields({cliente:'<img src=x onerror=alert(1)>'}).includes('<img'));
+let stored;const ctx={db:{collection:c=>{assert.equal(c,'assinaturasCDC');return {doc:token=>({update:async value=>{assert.equal(token,'a'.repeat(64));stored=value;}})}}},fb:{firestore:{FieldValue:{serverTimestamp:()=> 'server-time'}}},token:'a'.repeat(64),data:d};
+await saveCustomerRegistration(ctx);assert.equal(stored.cadastro.nome,d.nome);assert.deepEqual(Object.keys(stored).sort(),['cadastro','cadastroEm']);assert.equal(stored.cadastroEm,'server-time');
+await assert.rejects(()=>saveCustomerRegistration({...ctx,data:{...d,email:'wrong'}}),/e-mail/);
+console.log('PASS: full fields, Pix, filiation, address, bounded public payload, escaping and registration persistence.');
