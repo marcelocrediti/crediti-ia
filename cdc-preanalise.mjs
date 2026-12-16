@@ -1,7 +1,7 @@
 import {DOCUMENT_ACCEPT,DOCUMENT_HINT,prepareDocument} from './cdc-upload.mjs?v=20261125-formatos-v17';
 // Remote intake is separate from contracts. Public input never approves credit.
 import {newCode,statusKey,statusRecord,showReceipt} from './cdc-status.mjs?v=20261120-docs2meses';
-export const TTL_MS=30*60*1000;
+export const TTL_MS=24*60*60*1000;
 export const GROUPS=[['rgFrente','Identidade: RG, CIN ou CNH, frente e verso'],['cpfFrente','CPF, se não constar na identidade'],['comprovanteResidencia','Comprovante de residência recente'],['comprovanteRenda','Renda: 3 contracheques/holerites, extrato de pagamento do INSS ou extrato/comprovante bancário dos últimos 60 dias. Comprovante Pix não é aceito']];
 export const WARNING='A nova parcela pode usar até 15% do que sobra da renda após os gastos e as parcelas atuais. Depois da nova parcela, devem restar pelo menos R$ 600,00 por mês. Empréstimo mínimo: R$ 300,00. Sujeito à análise.';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -105,7 +105,7 @@ export async function mountCustomer(root,token,{db,fb,logo}){
   bindNumberMask(fields('cpf'),formatCpf);
   bindNumberMask(fields('telefone'),formatPhone);
   const clock=root.querySelector('[data-clock]');
-  const tick=()=>{if(!clock.isConnected||done)return;const left=Math.max(0,Math.ceil((expires-Date.now())/1000));clock.textContent='Tempo restante: '+String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(!left){done=true;closed();return;}setTimeout(tick,1000);};tick();
+  const tick=()=>{if(!clock.isConnected||done)return;const left=Math.max(0,Math.ceil((expires-Date.now())/1000));clock.textContent='Tempo restante: '+String(Math.floor(left/3600)).padStart(2,'0')+':'+String(Math.floor(left%3600/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(!left){done=true;closed();return;}setTimeout(tick,1000);};tick();
   const income=()=>{const r=amount(fields('renda').value),d=amount(fields('outrasParcelas').value),g=amount(fields('despesas').value),sobra=r-g-d;root.querySelector('[data-income]').textContent=r>0&&Number.isFinite(d)&&Number.isFinite(g)?'Após gastos e parcelas atuais, sobram '+money(sobra)+'. Limite para a nova parcela: '+money(Math.max(0,Math.min(Math.floor(sobra*100*0.15)/100,sobra-600)))+'. Após a parcela solicitada, restariam '+money(sobra-s.parcela)+'. É necessário manter R$ 600,00 por mês. Empréstimo mínimo: R$ 300,00.':'';};
   for(const k of ['renda','despesas','outrasParcelas']){fields(k).oninput=income;fields(k).onblur=()=>{const n=amount(fields(k).value);if(Number.isFinite(n))fields(k).value=n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});income();};}
   for(const [k] of GROUPS)root.querySelector('[data-files="'+k+'"]').onchange=e=>{const files=Array.from(e.target.files);root.querySelector('[data-file-label="'+k+'"]').textContent=files.length+'/5: '+files.map(f=>f.name).join('; ');};

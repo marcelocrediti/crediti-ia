@@ -123,7 +123,7 @@ service cloud.firestore {
       function active(d) {
         return token.matches('^[a-f0-9]{64}$') && d.estado == 'aberto'
           && d.criadoEm <= request.time
-          && request.time < d.criadoEm + duration.value(30, 'm');
+          && request.time < d.criadoEm + duration.value(24, 'h');
       }
       function validResponse(r) {
         return r is map

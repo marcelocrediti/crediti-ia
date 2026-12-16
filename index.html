@@ -563,7 +563,7 @@ window.renovarPreanaliseCDC=async function(id){
   if(button)button.disabled=true;
   try{
     const s=await loadSim(id);
-    const module=await import('./cdc-preanalise.mjs?v=20261125-formatos-v17');
+    const module=await import('./cdc-preanalise.mjs?v=20261216-24h');
     if(!module.validCpf(s.dadosCliente?.cpf)){
       toast('Informe um CPF válido nos dados do cliente antes de gerar o link da ficha.');
       return;
@@ -577,7 +577,7 @@ window.renovarPreanaliseCDC=async function(id){
     input.value=location.origin+location.pathname+'#preanalise/'+result.token;
     input.setAttribute('aria-label','Link da ficha do cliente');
     const p=document.createElement('p');p.className='hint';
-    p.textContent='Link válido por 30 minutos, até '+new Date(result.expires).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.'+(hadLink?' O link anterior foi cancelado.':'');
+    p.textContent='Link válido por 24 horas, até '+new Date(result.expires).toLocaleString('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+'.'+(hadLink?' O link anterior foi cancelado.':'');
     const b=document.createElement('button');b.className='btn btn-ok';
     b.textContent='Copiar link para enviar ao cliente';
     b.onclick=async()=>{try{await navigator.clipboard.writeText(input.value);toast('Link copiado! Cole na conversa com o cliente.');}catch{input.focus();input.select();toast('Selecione e copie o link acima.');}};
@@ -688,7 +688,7 @@ async function loadSim(id){
     if(!doc.exists)return null;
     let data={...doc.data(),id};
     if(isCdcAdmin()&&data.consultaStatusId){const corrections=await import('./cdc-corrections.mjs?v=20261216-correcoes');data=await corrections.receiveCorrections(data,{db,fb:firebase});await corrections.syncCorrection(data,{db,fb:firebase});}
-    if(data.linkPreanalise && isCdcAdmin()){try{const module=await import('./cdc-preanalise.mjs?v=20261125-formatos-v17');data=await module.receiveSubmission(data,{db});}catch(e){toast('Não foi possível receber a pré-análise: '+e.message);}}
+    if(data.linkPreanalise && isCdcAdmin()){try{const module=await import('./cdc-preanalise.mjs?v=20261216-24h');data=await module.receiveSubmission(data,{db});}catch(e){toast('Não foi possível receber a pré-análise: '+e.message);}}
 
     if(data.linkAssinatura && !data.aceite && isCdcAdmin()){
       const ref=db.collection('simulacoes').doc(id),linkRef=db.collection('assinaturasCDC').doc(data.linkAssinatura);
@@ -825,7 +825,7 @@ async function renderInner(){
   const app = document.getElementById('app');
   if(!cdcAuthReady){ app.innerHTML = '<div class="wrap"><div class="card">Verificando acesso…</div></div>'; return; }
   if(route.view==='consulta'){const module=await import('./cdc-status.mjs?v=20261216-correcoes');module.mountStatus(app,{db,fb:firebase});return;}
-  if(route.view==='preanalise'){const module=await import('./cdc-preanalise.mjs?v=20261125-formatos-v17');await module.mountCustomer(app,route.id,{db,fb:firebase,logo:LOGO_DATAURL});return;}
+  if(route.view==='preanalise'){const module=await import('./cdc-preanalise.mjs?v=20261216-24h');await module.mountCustomer(app,route.id,{db,fb:firebase,logo:LOGO_DATAURL});return;}
   if(route.view==='cliente' && /^[a-f0-9]{64}$/.test(route.id)){app.innerHTML=await viewCliente(route.id);wireCustomerFields();return;}
   if(!isCdcAdmin()) { renderCdcLogin(app); return; }
   if(route.view === 'cliente'){
@@ -1410,7 +1410,7 @@ window.abrirDetalhe = async function(id){
     <button class="btn btn-outline" id="btn-pdf-salva">Gerar PDF da simulação</button>
     ${!s.aceite ? `<label for="data-emissao-simulacao">Corrigir somente a data de emissão</label><input type="date" id="data-emissao-simulacao" value="${s.emissaoSimulacao?.data || hojeFortalezaIso()}"><p class="hint">Atualiza a data e os dias até a primeira parcela no PDF, mantendo os valores enviados ao cliente.</p><button class="btn btn-outline" id="btn-emissao-simulacao">Salvar data sem alterar valores</button>` : ''}
     `}
-    ${!isDecimoTerceiro(s) && !s.preanaliseRecebida && !s.aceite && !s.analiseCdc?.decisao ? `<section class="result-box"><h3>Ficha para o cliente preencher</h3><p class="hint">Envie a simulação e o checklist para o cliente preencher os dados e anexar os documentos. O link vale por 30 minutos.</p><button class="btn btn-primary" id="btn-link-ficha-salva" onclick="renovarPreanaliseCDC('${s.id}')">${s.linkPreanalise ? 'Gerar novo link da ficha' : 'Gerar link da ficha para o cliente'}</button><div id="link-preanalise-salva" role="status"></div></section>` : ''}
+    ${!isDecimoTerceiro(s) && !s.preanaliseRecebida && !s.aceite && !s.analiseCdc?.decisao ? `<section class="result-box"><h3>Ficha para o cliente preencher</h3><p class="hint">Envie a simulação e o checklist para o cliente preencher os dados e anexar os documentos. O link vale por 24 horas.</p><button class="btn btn-primary" id="btn-link-ficha-salva" onclick="renovarPreanaliseCDC('${s.id}')">${s.linkPreanalise ? 'Gerar novo link da ficha' : 'Gerar link da ficha para o cliente'}</button><div id="link-preanalise-salva" role="status"></div></section>` : ''}
     ${!isDecimoTerceiro(s) ? `<section class="result-box"><h3>Acompanhamento pelo cliente</h3><p class="hint">Gere um código de consulta para esta proposta. Ao gerar outro, o anterior deixa de funcionar. Não altera a análise nem o contrato.</p><button class="btn btn-outline" id="btn-codigo-consulta" onclick="gerarCodigoConsultaCDC('${s.id}')">Gerar novo código de consulta</button><div id="codigo-consulta-salva" role="status"></div></section>` : ''}
     ${dadosClienteBlock}
     ${signBlock}
@@ -2379,7 +2379,7 @@ async function onCalcular(){
     <p class="hint">Total a receber menos o valor liberado, antes de despesas, impostos e inadimplência. Esta informação não aparece no PDF do cliente.</p>
   </div>
   <button class="btn btn-outline" id="btn-enviar">Enviar simulação ao cliente</button>
-  <button class="btn btn-outline" id="btn-preanalise">Gerar link de pré-análise (30 minutos)</button>
+  <button class="btn btn-outline" id="btn-preanalise">Gerar link de pré-análise (24 horas)</button>
   <div id="painel-preanalise" role="status"></div>
   <button class="btn btn-primary" id="btn-salvar">Salvar simulação</button>
   <button class="btn btn-gold" id="btn-contratar">Contratar</button>
@@ -2390,7 +2390,7 @@ async function onCalcular(){
     if(!cdcProntoParaEnviar())return;
     preButton.disabled=true;preButton.textContent='Gerando link protegido…';
     try{
-      const module=await import('./cdc-preanalise.mjs?v=20261125-formatos-v17');
+      const module=await import('./cdc-preanalise.mjs?v=20261216-24h');
       if(!module.validCpf(window.__simTemp.dadosCliente?.cpf))throw Error('Preencha um CPF válido e clique em Calcular simulação novamente.');
       await saveSim(window.__simTemp);
       const link=await module.createLink(window.__simTemp,{db,fb:firebase});
@@ -2402,7 +2402,7 @@ async function onCalcular(){
       const panel=document.createElement('button');panel.className='btn btn-outline';panel.textContent='Voltar ao painel';panel.onclick=()=>{location.hash='';};box.append(p,input,copy,panel);
       for(const id of ['btn-enviar','btn-salvar','btn-contratar'])document.getElementById(id).disabled=true;
       window.__simTemp=null;preButton.textContent='Link gerado';
-    }catch(e){toast(e.message);preButton.disabled=false;preButton.textContent='Gerar link de pré-análise (30 minutos)';}
+    }catch(e){toast(e.message);preButton.disabled=false;preButton.textContent='Gerar link de pré-análise (24 horas)';}
   };
   const btnSalvar = document.getElementById('btn-salvar');
   const btnEnviar = document.getElementById('btn-enviar');
