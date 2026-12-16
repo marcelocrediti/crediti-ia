@@ -1,4 +1,4 @@
-import {prepareDocument,DOCUMENT_ACCEPT,DOCUMENT_HINT} from './cdc-upload.mjs?v=20261125-formatos-v17';
+import {prepareDocument,DOCUMENT_ACCEPT} from './cdc-upload.mjs?v=20261125-formatos-v17';
 const groups={rgFrente:'Identidade: RG, CIN ou CNH',cpfFrente:'CPF',comprovanteResidencia:'Comprovante de residência',comprovanteRenda:'Comprovante de renda'};
 const slotOk=k=>/^(rgFrente|cpfFrente|comprovanteResidencia|comprovanteRenda)(__[2-5])?$/.test(k)||k==='rgVerso';
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -44,6 +44,13 @@ export async function receiveCorrections(sim,{db,fb}){
    if(data.acao==='substituir'&&(!['application/pdf','image/jpeg'].includes(data.tipo)||typeof data.dataUrl!=='string'||data.dataUrl.length>950000))throw Error('Arquivo de correção inválido.');
    changes.push({target,slot:item.id,data});
   }
+  // A removal-only draft is not a document resubmission. Preserve originals and
+  // reopen with a fresh revision so abandoned staged changes cannot be applied.
+  if(!changes.some(change=>change.data.acao==='substituir')){
+   const {itens,enviadoEm,recebidoEm,...open}=job.data();
+   tx.set(ref,{...open,estado:'aberto',revisao:crypto.randomUUID()});
+   return;
+  }
   const readings={...current.analiseDocumentos},sent=new Set(current.documentosEnviados||[]);
   for(const {target,slot,data}of changes){
    delete readings[slot];
@@ -64,11 +71,17 @@ export async function mountCorrections(root,key,{db,fb}){
  try{snap=await ref.get({source:'server'});}catch{unavailable();return;}
  if(!snap.exists){unavailable();return;}
  const task=snap.data();
- if(task.estado!=='aberto'){const p=document.createElement('p');p.textContent='Correção enviada. Aguarde a conferência da Crediti.';root.append(p);return;}
+ if(task.estado!=='aberto'){
+  const p=document.createElement('p');
+  p.textContent=['enviado','recebido'].includes(task.estado)&&task.enviadoEm&&task.itens?.length
+   ?'Documentos enviados para reanálise. Aguarde a conferência da Crediti.'
+   :'Envio indisponível. Peça à Crediti para reabrir a correção.';
+  root.append(p);return;
+ }
  const section=document.createElement('section'),title=document.createElement('h3'),hint=document.createElement('p'),message=document.createElement('p'),submit=document.createElement('button');
- title.textContent='Corrigir documentos';hint.textContent='Exclua o documento errado ou escolha o arquivo correto para substituí-lo. Depois, envie as correções. '+DOCUMENT_HINT;
- submit.type='button';submit.className='btn btn-primary';submit.textContent='Enviar documentos corrigidos';message.setAttribute('role','status');section.append(title,hint);
- const changes=new Map(),controls=[];
+ title.textContent='Corrigir documentos';hint.textContent='Anexe os documentos corretos e clique em Enviar para reanálise.';
+ submit.type='button';submit.className='btn btn-primary';submit.textContent='Enviar para reanálise';message.setAttribute('role','status');section.append(title,hint);
+ const changes=new Map(),controls=[];let sending=false;
  for(const slot of task.slots){
   const row=document.createElement('div'),label=document.createElement('p'),file=document.createElement('input'),remove=document.createElement('button'),undo=document.createElement('button'),state=document.createElement('p');
   label.textContent=(task.names?.[slot]?task.names[slot]+' • ':'')+(slot==='rgVerso'?'Identidade: verso':groups[slot.split('__')[0]])+(slot.includes('__')?' • anexo '+slot.split('__')[1]:'');
@@ -81,7 +94,9 @@ export async function mountCorrections(root,key,{db,fb}){
  }
  section.append(submit,message);root.append(section);
  submit.onclick=async()=>{
-  if(!changes.size){message.textContent='Selecione um arquivo para substituir ou marque um documento para excluir.';return;}
+  if(sending)return;
+  if(![...changes.values()].some(change=>change.file)){message.textContent='Anexe pelo menos um documento corrigido antes de enviar.';return;}
+  sending=true;
   controls.forEach(e=>e.disabled=true);submit.disabled=true;message.textContent='Enviando correções…';
   try{
    const prepared=[];
@@ -89,7 +104,7 @@ export async function mountCorrections(root,key,{db,fb}){
    // One atomic commit prevents partially sent corrections or leftovers from retries.
    const batch=db.batch();for(const [slot,data]of prepared)batch.set(ref.collection('documentos').doc(slot),data);
    batch.update(ref,{estado:'enviado',itens:prepared.map(([slot])=>slot),enviadoEm:fb.firestore.FieldValue.serverTimestamp()});await batch.commit();
-   section.replaceChildren();const ok=document.createElement('h3'),text=document.createElement('p');ok.textContent='Documentos corrigidos enviados';text.textContent='A Crediti vai conferir os arquivos novamente. O reenvio não representa aprovação.';section.append(ok,text);
-  }catch(error){message.textContent=error.code==='permission-denied'?'Esta correção não está mais disponível. Consulte a proposta novamente.':error.message;controls.forEach(e=>e.disabled=false);submit.disabled=false;}
+   section.replaceChildren();const ok=document.createElement('h3'),text=document.createElement('p');ok.textContent='Documentos enviados para reanálise';text.textContent='Aguarde a conferência da Crediti.';section.append(ok,text);
+  }catch(error){sending=false;message.textContent=error.code==='permission-denied'?'Esta correção não está mais disponível. Consulte a proposta novamente.':error.message;controls.forEach(e=>e.disabled=false);submit.disabled=false;}
  };
 }

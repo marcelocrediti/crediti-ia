@@ -85,7 +85,7 @@ export async function syncStatus(id,{db,fb}){
 async function syncDocumentCorrection(id,{db,fb}){
   const snap=await db.collection('simulacoes').doc(id).get({source:'server'});
   if(!snap.exists)return;
-  const {syncCorrection}=await import('./cdc-corrections.mjs?v=20261216-consulta-fix');
+  const {syncCorrection}=await import('./cdc-corrections.mjs?v=20261216-reanalise-explicita');
   await syncCorrection({...snap.data(),id},{db,fb});
 }
 export function statusRecord(sim,fb){
@@ -152,7 +152,7 @@ export function mountStatus(root,{db,fb}){
         if(reasons.length)result.append(list);
         else{const missing=document.createElement('p');missing.textContent='O detalhamento desta avaliação ainda não foi publicado. Peça à Crediti para atualizar a ficha.';result.append(missing);}
       }
-      if(data.status==='Pendente'){const {mountCorrections}=await import('./cdc-corrections.mjs?v=20261216-consulta-fix');await mountCorrections(result,await statusKey(c,k),{db,fb});}
+      if(data.status==='Pendente'){const {mountCorrections}=await import('./cdc-corrections.mjs?v=20261216-reanalise-explicita');await mountCorrections(result,await statusKey(c,k),{db,fb});}
       if(data.atualizadoEm?.toDate){const updated=document.createElement('p');updated.className='hint';updated.textContent='Atualizado em '+data.atualizadoEm.toDate().toLocaleString('pt-BR',{timeZone:'America/Fortaleza'});result.append(updated);}
     }catch(error){result.textContent=error.code==='unavailable'?'Não foi possível consultar agora. Verifique sua conexão e tente novamente.':'Consulta não disponível. Confira CPF e código ou peça um novo código à Crediti.';}
     finally{busy=false;button.disabled=false;}
