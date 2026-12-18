@@ -58,14 +58,15 @@ export function registerCdcAnalysis(app, openai) {
     try { await verifyAdmin((req.headers.authorization||'').replace(/^Bearer /,'')); }
     catch { console.warn('CDC_READER_AUTH_FAILED');return res.status(401).json({error:'Sua sessão não foi validada pelo leitor. Entre novamente como administrador.',code:'reader_session',retryable:false}); }
     const data = req.body?.dataUrl;
-    if(typeof data !== 'string' || data.length > 950000 || !/^data:(application\/pdf|image\/jpeg);base64,[A-Za-z0-9+/=]+$/.test(data)) {
-      return res.status(400).json({error:'Envie PDF, JPG ou JPEG de até 700 KB.'});
+    if(typeof data !== 'string' || data.length > 1866700 || !/^data:(application\/pdf|image\/jpeg);base64,[A-Za-z0-9+/=]+$/.test(data)) {
+      return res.status(400).json({error:'Envie PDF, JPG ou JPEG de até 1.400 KB.'});
     }
     const pdf = data.startsWith('data:application/pdf;');
     const bytes = Buffer.from(data.split(',')[1],'base64');
     if(pdf ? bytes.subarray(0,5).toString() !== '%PDF-' : bytes[0] !== 255 || bytes[1] !== 216) {
       return res.status(400).json({error:'O conteúdo do arquivo não corresponde ao formato informado.'});
     }
+    if(bytes.length>1400000)return res.status(400).json({error:'O arquivo excede 1.400 KB.'});
     const started=Date.now();
     try {
       const key=createHash('sha256').update(data+'|'+String(req.body?.categoria||'')).digest('hex');
@@ -237,3 +238,4 @@ export async function reconcilePageIdentity(openai,data,d){
   }
   return out;
 }
+
