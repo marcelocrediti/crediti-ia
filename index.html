@@ -547,7 +547,7 @@ window.gerarCodigoConsultaCDC=async function(id){
   if(button)button.disabled=true;
   try{
     if(!isCdcAdmin())throw Error('Entre como administrador.');
-    const module=await import('./cdc-status.mjs?v=20261216-reanalise-explicita');
+    const module=await import('./cdc-status.mjs?v=20261218-1400');
     const code=await module.issueCode(id,{db,fb:firebase});
     const box=document.getElementById('codigo-consulta-salva');box.innerHTML='';
     const p=document.createElement('p');p.className='hint';p.textContent='Novo código gerado. O anterior foi cancelado. Envie este código ao cliente junto do endereço abaixo. Válido por 90 dias.';
@@ -563,7 +563,7 @@ window.renovarPreanaliseCDC=async function(id){
   if(button)button.disabled=true;
   try{
     const s=await loadSim(id);
-    const module=await import('./cdc-preanalise.mjs?v=20261216-ficha-completa');
+    const module=await import('./cdc-preanalise.mjs?v=20261218-1400');
     if(!module.validCpf(s.dadosCliente?.cpf)){
       toast('Informe um CPF válido nos dados do cliente antes de gerar o link da ficha.');
       return;
@@ -597,7 +597,7 @@ async function criarLinkCDC(s){
 
     if(s.analiseCdc?.decisao?.status==='Aprovada'){
       if(s.analiseCdc?.decisao?.status!=='Aprovada')throw new Error('Abra a proposta, conclua a análise e confirme a aprovação antes de gerar o link.');
-      const {creditSnapshot,createReviewContext}=await import('./cdc-review.mjs?v=20261216-resumo-curto');
+      const {creditSnapshot,createReviewContext}=await import('./cdc-review.mjs?v=20261218-1400');
       if(s.analiseCdc.snapshot!==await creditSnapshot(s,createReviewContext({db,auth:firebase.auth()})))throw new Error('Os dados da avaliação mudaram. Clique em Confirmar aprovação para atualizar antes de finalizar.');
     }
   }
@@ -652,7 +652,7 @@ async function saveSim(sim){
         sim.linkAssinatura=null;
       }else{sim.linkAssinatura=before.linkAssinatura;if(before.encargosAtraso)sim.encargosAtraso=before.encargosAtraso;}
     }
-    const statusModule=await import('./cdc-status.mjs?v=20261216-reanalise-explicita');
+    const statusModule=await import('./cdc-status.mjs?v=20261218-1400');
     await db.runTransaction(async tx=>{
       const ref=db.collection('simulacoes').doc(sim.id),latest=await tx.get(ref);
       if(latest.exists && latest.data().linkAssinatura && !signatureProposalChanged(latest.data(),sim) && !(latest.data().aceite&&!sim.aceite)){sim.linkAssinatura=latest.data().linkAssinatura;if(latest.data().encargosAtraso)sim.encargosAtraso=latest.data().encargosAtraso;}
@@ -665,7 +665,7 @@ async function saveSim(sim){
       }else{delete sim.consultaStatusId;}
       tx.set(ref,sim);
     });
-    const corrections=await import('./cdc-corrections.mjs?v=20261216-reanalise-explicita');
+    const corrections=await import('./cdc-corrections.mjs?v=20261218-1400');
     await corrections.syncCorrection(sim,{db,fb:firebase});
     return true;
   }catch(e){
@@ -687,8 +687,8 @@ async function loadSim(id){
     const doc = await db.collection('simulacoes').doc(id).get();
     if(!doc.exists)return null;
     let data={...doc.data(),id};
-    if(isCdcAdmin()&&data.consultaStatusId){const corrections=await import('./cdc-corrections.mjs?v=20261216-reanalise-explicita');data=await corrections.receiveCorrections(data,{db,fb:firebase});await corrections.syncCorrection(data,{db,fb:firebase});}
-    if(data.linkPreanalise && isCdcAdmin()){try{const module=await import('./cdc-preanalise.mjs?v=20261216-ficha-completa');data=await module.receiveSubmission(data,{db});}catch(e){toast('Não foi possível receber a pré-análise: '+e.message);}}
+    if(isCdcAdmin()&&data.consultaStatusId){const corrections=await import('./cdc-corrections.mjs?v=20261218-1400');data=await corrections.receiveCorrections(data,{db,fb:firebase});await corrections.syncCorrection(data,{db,fb:firebase});}
+    if(data.linkPreanalise && isCdcAdmin()){try{const module=await import('./cdc-preanalise.mjs?v=20261218-1400');data=await module.receiveSubmission(data,{db});}catch(e){toast('Não foi possível receber a pré-análise: '+e.message);}}
 
     if(data.linkAssinatura && !data.aceite && isCdcAdmin()){
       const ref=db.collection('simulacoes').doc(id),linkRef=db.collection('assinaturasCDC').doc(data.linkAssinatura);
@@ -747,7 +747,8 @@ async function saveDocumento(simId, key, data){
     memDocs[simId][key] = data;
     return true;
   }
-  await db.collection('simulacoes').doc(simId).collection('documentos').doc(key).set(data);
+  const {saveDocument}=await import('./cdc-document-storage.mjs?v=20261218-1400');
+  await saveDocument(db,db.collection('simulacoes').doc(simId).collection('documentos').doc(key),data);
   return true;
 }
 async function loadDocumentos(simId){
@@ -756,9 +757,8 @@ async function loadDocumentos(simId){
   }
   try{
     const snap = await db.collection('simulacoes').doc(simId).collection('documentos').get();
-    const out = {};
-    snap.forEach(d=> out[d.id] = d.data());
-    return out;
+    const {readDocuments}=await import('./cdc-document-storage.mjs?v=20261218-1400');
+    return readDocuments(snap);
   }catch(e){
     console.error('Erro loadDocumentos:', e);
     return {};
@@ -784,7 +784,8 @@ async function deleteDocumento(simId, key){
     if(memDocs[simId]) delete memDocs[simId][key];
     return true;
   }
-  await db.collection('simulacoes').doc(simId).collection('documentos').doc(key).delete();
+  const {deleteDocument}=await import('./cdc-document-storage.mjs?v=20261218-1400');
+  const batch=db.batch();deleteDocument(batch,db.collection('simulacoes').doc(simId).collection('documentos').doc(key));await batch.commit();
   return true;
 }
 
@@ -824,8 +825,8 @@ async function renderInner(){
   const route = getRoute();
   const app = document.getElementById('app');
   if(!cdcAuthReady){ app.innerHTML = '<div class="wrap"><div class="card">Verificando acesso…</div></div>'; return; }
-  if(route.view==='consulta'){const module=await import('./cdc-status.mjs?v=20261216-reanalise-explicita');module.mountStatus(app,{db,fb:firebase});return;}
-  if(route.view==='preanalise'){const module=await import('./cdc-preanalise.mjs?v=20261216-ficha-completa');await module.mountCustomer(app,route.id,{db,fb:firebase,logo:LOGO_DATAURL});return;}
+  if(route.view==='consulta'){const module=await import('./cdc-status.mjs?v=20261218-1400');module.mountStatus(app,{db,fb:firebase});return;}
+  if(route.view==='preanalise'){const module=await import('./cdc-preanalise.mjs?v=20261218-1400');await module.mountCustomer(app,route.id,{db,fb:firebase,logo:LOGO_DATAURL});return;}
   if(route.view==='cliente' && /^[a-f0-9]{64}$/.test(route.id)){app.innerHTML=await viewCliente(route.id);wireCustomerFields();return;}
   if(!isCdcAdmin()) { renderCdcLogin(app); return; }
   if(route.view === 'cliente'){
@@ -897,7 +898,7 @@ function viewNovo(){
     <label style="display:flex;align-items:flex-start;gap:10px;font-weight:600;"><input type="checkbox" style="width:22px;height:22px;flex:0 0 22px;margin:2px 0 0;" aria-label="CPF separado ou presente na identidade"><span>CPF, se o número não constar na identidade.</span></label>
     <label style="display:flex;align-items:flex-start;gap:10px;font-weight:600;"><input type="checkbox" style="width:22px;height:22px;flex:0 0 22px;margin:2px 0 0;" aria-label="Comprovante de residência separado"><span>Comprovante de residência recente.</span></label>
     <label style="display:flex;align-items:flex-start;gap:10px;font-weight:600;"><input type="checkbox" style="width:22px;height:22px;flex:0 0 22px;margin:2px 0 0;" aria-label="Comprovantes de renda separados"><span>Comprovantes de renda: 3 contracheques, comprovante atual do benefício ou extratos com movimentação dos últimos 2 meses.</span></label>
-    <p class="hint" style="margin-top:16px;"><strong>Anexos:</strong> PDF, JPG ou JPEG, até 5 arquivos por categoria e 700 KB por arquivo. O envio será feito na etapa de análise.</p>
+    <p class="hint" style="margin-top:16px;"><strong>Anexos:</strong> PDF, JPG ou JPEG, até 5 arquivos por categoria e 1.400 KB por arquivo. O envio será feito na etapa de análise.</p>
     <p class="hint"><strong>Limite da parcela:</strong> a nova parcela, somada às outras parcelas mensais, poderá comprometer até 15% da renda líquida comprovada. O limite poderá ser menor conforme despesas e análise. Não garante aprovação.</p>
     <p class="hint">Tenha também os valores da renda líquida, das despesas essenciais e das outras parcelas mensais. A chave Pix será solicitada somente após a aprovação.</p>
     <p class="hint">Este checklist é só para organização. Marcar as opções não envia documentos, não aprova crédito e não impede a simulação. As marcações são temporárias.</p>
@@ -1267,12 +1268,12 @@ function onCalcularDecimoTerceiro(){
 }
 
 async function viewPainel(){
-  const {publicStatus}=await import('./cdc-status.mjs?v=20261216-reanalise-explicita');
+  const {publicStatus}=await import('./cdc-status.mjs?v=20261218-1400');
   const sims = await listSims();
   // Repair old protected projections without changing decisions, codes or expiry.
   if(firebaseOk && isCdcAdmin()){
     void (async()=>{
-      const module=await import('./cdc-status.mjs?v=20261216-reanalise-explicita');
+      const module=await import('./cdc-status.mjs?v=20261218-1400');
       let failed=false;
       for(const sim of sims.filter(s=>s.id&&s.consultaStatusId)){
         try{await module.syncStatus(sim.id,{db,fb:firebase});}catch{failed=true;}
@@ -1328,7 +1329,7 @@ window.abrirPaginaDetalhe = function(id){
 window.abrirDetalhe = async function(id){
   const s = await loadSim(id);
   if(s?.consultaStatusId && isCdcAdmin()){
-    try{const statusModule=await import('./cdc-status.mjs?v=20261216-reanalise-explicita');await statusModule.syncStatus(id,{db,fb:firebase});}
+    try{const statusModule=await import('./cdc-status.mjs?v=20261218-1400');await statusModule.syncStatus(id,{db,fb:firebase});}
     catch(e){toast('Não foi possível atualizar a consulta do cliente. Tente salvar a ficha novamente.');}
   }
   const detalheEl = document.getElementById('detalhe');
@@ -1453,8 +1454,8 @@ window.abrirDetalhe = async function(id){
   if(documentosBlock) carregarDocumentosDetalhe(s.id);
   const reviewRoot=document.getElementById('cdc-review-card');
   const historyRoot=document.getElementById('cdc-history-card');
-  if(historyRoot) import('./cdc-review.mjs?v=20261216-resumo-curto').then(module=>module.mountCdcHistory(s.id,historyRoot,module.createReviewContext({db,loadSim,listSims,auth:firebase.auth()}))).catch(()=>{historyRoot.textContent='Não foi possível carregar o histórico. Atualize a página.';});
-  if(reviewRoot) import('./cdc-review.mjs?v=20261216-resumo-curto').then(module=>module.mountCdcReview(s.id,reviewRoot,module.createReviewContext({db,loadSim,saveSim,listSims,loadDocumentos,saveDocumento,auth:firebase.auth(),onApproved:()=>{location.hash='contratar/'+s.id;}}))).catch(()=>{reviewRoot.textContent='Não foi possível carregar a análise. Suas propostas continuam disponíveis. Atualize a página para tentar novamente.';});
+  if(historyRoot) import('./cdc-review.mjs?v=20261218-1400').then(module=>module.mountCdcHistory(s.id,historyRoot,module.createReviewContext({db,loadSim,listSims,auth:firebase.auth()}))).catch(()=>{historyRoot.textContent='Não foi possível carregar o histórico. Atualize a página.';});
+  if(reviewRoot) import('./cdc-review.mjs?v=20261218-1400').then(module=>module.mountCdcReview(s.id,reviewRoot,module.createReviewContext({db,loadSim,saveSim,listSims,loadDocumentos,saveDocumento,auth:firebase.auth(),onApproved:()=>{location.hash='contratar/'+s.id;}}))).catch(()=>{reviewRoot.textContent='Não foi possível carregar a análise. Suas propostas continuam disponíveis. Atualize a página para tentar novamente.';});
 };
 
 function htmlDocumentosCliente(simId, docs){
@@ -1932,7 +1933,7 @@ async function mountContratacaoReview(id){
   const s=await loadSim(id);
   if(!s?.dadosCliente?.cpf) return;
   try{
-    const module=await import('./cdc-review.mjs?v=20261216-resumo-curto');
+    const module=await import('./cdc-review.mjs?v=20261218-1400');
     const advanceApproved=()=>{
       const step=document.getElementById('step1'),box=document.getElementById('pix-pos-aprovacao');
       if(step&&box){step.insertBefore(box,document.getElementById('btn-avancar'));step.querySelector('h2').textContent='Complete o cadastro aprovado';document.getElementById('btn-avancar').textContent='Salvar dados e continuar';}
@@ -2391,7 +2392,7 @@ async function onCalcular(){
     if(!cdcProntoParaEnviar())return;
     preButton.disabled=true;preButton.textContent='Gerando link protegido…';
     try{
-      const module=await import('./cdc-preanalise.mjs?v=20261216-ficha-completa');
+      const module=await import('./cdc-preanalise.mjs?v=20261218-1400');
       if(!module.validCpf(window.__simTemp.dadosCliente?.cpf))throw Error('Preencha um CPF válido e clique em Calcular simulação novamente.');
       await saveSim(window.__simTemp);
       const link=await module.createLink(window.__simTemp,{db,fb:firebase});
@@ -2931,6 +2932,7 @@ if(firebaseOk){
 </script>
 </body>
 </html>
+
 
 
 

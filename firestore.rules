@@ -6,6 +6,24 @@ service cloud.firestore {
         && request.auth.uid == 'LuvNA4bYAmQRkFTAHUTDMpsD1ZF2'
         && request.auth.token.email == 'marcelinoteixeira.santos@gmail.com';
     }
+    // Large documents remain private and are split below Firestore's 1 MiB limit.
+    function validParts(f) {
+      return !f.keys().hasAny(['partCount','dataLength','uploadId']) ||
+        (f.keys().hasAll(['partCount','dataLength','uploadId'])
+        && f.partCount in [2,3] && f.dataLength is int
+        && f.dataLength > (f.partCount - 1) * 900000
+        && f.dataLength <= f.partCount * 900000 && f.dataLength <= 1866700
+        && f.dataUrl.size() == 900000
+        && f.uploadId is string && f.uploadId.size() == 36);
+    }
+    function validPart(f, slot, base) {
+      return f.keys().hasOnly(['baseSlot','index','uploadId','data'])
+        && f.baseSlot is string && f.index in [1,2]
+        && ((f.index == 1 && slot == f.baseSlot + '~1') || (f.index == 2 && slot == f.baseSlot + '~2'))
+        && base.partCount > f.index && base.uploadId == f.uploadId
+        && f.data is string && f.data.size() > 0 && f.data.size() <= 900000
+        && f.data.matches('^[A-Za-z0-9+/=]+$');
+    }
     match /simulacoes/{id} {
       allow read, write: if admin();
       match /documentos/{documento} {
@@ -118,7 +136,7 @@ service cloud.firestore {
           && request.resource.data.aceite.geo.lat >= -90 && request.resource.data.aceite.geo.lat <= 90
           && request.resource.data.aceite.geo.lng >= -180 && request.resource.data.aceite.geo.lng <= 180));
     }
-    // Only a random, unguessable link can access its own intake for 30 minutes.
+    // Only a random, unguessable link can access its own intake for 24 hours.
     match /preanalisesCDC/{token} {
       function active(d) {
         return token.matches('^[a-f0-9]{64}$') && d.estado == 'aberto'
@@ -159,10 +177,14 @@ service cloud.firestore {
         && validResponse(request.resource.data.resposta);
       match /documentos/{slot} {
         allow read, write: if admin();
+        allow create, update: if slot.matches('^(rgFrente|cpfFrente|comprovanteResidencia|comprovanteRenda)(__[2-5])?~[12]$')
+          && active(get(/databases/$(database)/documents/preanalisesCDC/$(token)).data)
+          && validPart(request.resource.data, slot, getAfter(/databases/$(database)/documents/preanalisesCDC/$(token)/documentos/$(request.resource.data.baseSlot)).data);
         // Documents are write-only for the link holder. No public listing/downloads.
         allow create, update: if active(get(/databases/$(database)/documents/preanalisesCDC/$(token)).data)
           && slot.matches('^(rgFrente|cpfFrente|comprovanteResidencia|comprovanteRenda)(__[2-5])?$')
-          && request.resource.data.keys().hasOnly(['nome','tipo','dataUrl'])
+          && request.resource.data.keys().hasOnly(['nome','tipo','dataUrl','partCount','dataLength','uploadId'])
+          && validParts(request.resource.data)
           && request.resource.data.nome is string && request.resource.data.nome.size() <= 160
           && request.resource.data.tipo in ['application/pdf','image/jpeg']
           && request.resource.data.dataUrl is string && request.resource.data.dataUrl.size() <= 950000
@@ -189,7 +211,8 @@ service cloud.firestore {
       allow get: if activeCorrection();
       allow update: if activeCorrection()
         && resource.data.estado == 'aberto'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','enviadoEm','itens'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','enviadoEm','itens','envioConfirmado'])
+        && (!request.resource.data.keys().hasAny(['envioConfirmado']) || request.resource.data.envioConfirmado == true)
         && request.resource.data.estado == 'enviado'
         && request.resource.data.enviadoEm == request.time
         && request.resource.data.itens is list
@@ -200,19 +223,31 @@ service cloud.firestore {
           let parent = get(/databases/$(database)/documents/correcoesCDC/$(key)).data;
           let after = getAfter(/databases/$(database)/documents/correcoesCDC/$(key)).data;
           let file = request.resource.data;
-          return parent.estado == 'aberto' && after.estado == 'enviado'
-            && after.enviadoEm == request.time && slot in after.itens && slot in parent.slots
+          return parent.estado == 'aberto'
+            && (after.estado == 'aberto' || (after.estado == 'enviado' && after.enviadoEm == request.time && slot in after.itens))
+            && slot in parent.slots
             && file.revisao == parent.revisao
             && ((file.acao == 'excluir' && file.keys().hasOnly(['revisao','acao']))
               || (file.acao == 'substituir'
-                && file.keys().hasOnly(['revisao','acao','nome','tipo','dataUrl'])
+                && file.keys().hasOnly(['revisao','acao','nome','tipo','dataUrl','partCount','dataLength','uploadId'])
+                && validParts(file)
                 && file.nome is string && file.nome.size() > 0 && file.nome.size() <= 160
                 && file.dataUrl is string && file.dataUrl.size() <= 950000
                 && ((file.tipo == 'application/pdf' && file.dataUrl.matches('^data:application/pdf;base64,JVBER[A-Za-z0-9+/=]+$'))
                   || (file.tipo == 'image/jpeg' && file.dataUrl.matches('^data:image/jpeg;base64,/9j/[A-Za-z0-9+/=]+$')))));
         }
         allow read, write: if admin();
-        allow create, update: if activeCorrection() && validCorrectionFile();
+        function validCorrectionPart() {
+          let f = request.resource.data;
+          let parent = get(/databases/$(database)/documents/correcoesCDC/$(key)).data;
+          let base = getAfter(/databases/$(database)/documents/correcoesCDC/$(key)/documentos/$(f.baseSlot)).data;
+          return parent.estado == 'aberto' && f.baseSlot in parent.slots
+            && base.revisao == parent.revisao && base.acao == 'substituir'
+            && validPart(f, slot, base);
+        }
+        allow create, update: if activeCorrection() &&
+          ((slot.matches('^(rgFrente|rgVerso|cpfFrente|comprovanteResidencia|comprovanteRenda)(__[2-5])?$') && validCorrectionFile())
+          || (slot.matches('^(rgFrente|rgVerso|cpfFrente|comprovanteResidencia|comprovanteRenda)(__[2-5])?~[12]$') && validCorrectionPart()));
       }
     }
     match /{document=**} {
@@ -220,6 +255,7 @@ service cloud.firestore {
     }
   }
 }
+
 
 
 

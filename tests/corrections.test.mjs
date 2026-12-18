@@ -4,7 +4,7 @@ const pending={id:'sim',consultaStatusId:'key',dadosCliente:{cpf:'00000000000'},
 const makeDb=()=>{
  const rows=new Map([['simulacoes/sim',structuredClone(pending)],['simulacoes/sim/documentos/rgFrente',{nome:'wrong.pdf',dataUrl:'old'}],['consultasCDC/key',{status:'Pendente'}]]);
  const snap=p=>({id:p.split('/').at(-1),ref:ref(p),exists:rows.has(p),data:()=>structuredClone(rows.get(p))});
- const ref=p=>({path:p,collection:k=>ref(p+'/'+k),doc:k=>ref(p+'/'+k),get:async()=>p.split('/').length%2===0?snap(p):{docs:[...rows.keys()].filter(k=>k.startsWith(p+'/')&&k.split('/').length===p.split('/').length+1).map(snap)}});
+ const ref=p=>({path:p,id:p.split("/").at(-1),get parent(){return ref(p.split("/").slice(0,-1).join("/"))},collection:k=>ref(p+'/'+k),doc:k=>ref(p+'/'+k),get:async()=>p.split('/').length%2===0?snap(p):{docs:[...rows.keys()].filter(k=>k.startsWith(p+'/')&&k.split('/').length===p.split('/').length+1).map(snap)}});
  return {rows,collection:ref,runTransaction:async fn=>{const writes=[];await fn({get:r=>r.get(),set:(r,d)=>writes.push(()=>rows.set(r.path,d)),update:(r,d)=>writes.push(()=>rows.set(r.path,{...rows.get(r.path),...d})),delete:r=>writes.push(()=>rows.delete(r.path))});writes.forEach(f=>f());}};
 };
 const fb={firestore:{FieldValue:{serverTimestamp:()=>1}}};
@@ -19,6 +19,6 @@ const {syncStatus,issueCode}=await import('../cdc-status.mjs');
 const legacy=makeDb();await syncStatus('sim',{db:legacy,fb});assert.equal(legacy.rows.get('correcoesCDC/key')?.estado,'aberto');
 const rotated=makeDb();const withTime={firestore:{...fb.firestore,Timestamp:{fromMillis:n=>n}}};await issueCode('sim',{db:rotated,fb:withTime});const newKey=rotated.rows.get('simulacoes/sim').consultaStatusId;assert.notEqual(newKey,'key');assert.equal(rotated.rows.get('correcoesCDC/'+newKey)?.estado,'aberto');
 console.log('PASS existing pending status and regenerated consultation code expose upload job');
-const draft=makeDb();await syncCorrection(pending,{db:draft,fb});job=draft.rows.get('correcoesCDC/key');const oldRevision=job.revisao;job.estado='enviado';job.enviadoEm=1;job.itens=['rgFrente'];draft.rows.set('correcoesCDC/key/documentos/rgFrente',{revisao:job.revisao,acao:'excluir'});
-await receiveCorrections(pending,{db:draft,fb});assert.equal(draft.rows.get('simulacoes/sim/documentos/rgFrente').nome,'wrong.pdf');assert.equal(draft.rows.get('correcoesCDC/key').estado,'aberto');assert.notEqual(draft.rows.get('correcoesCDC/key').revisao,oldRevision);assert.equal(draft.rows.get('correcoesCDC/key').enviadoEm,undefined);assert.equal(draft.rows.get('consultasCDC/key').status,'Pendente');
-console.log('PASS removal-only correction reopens without deleting original documents');
+const draft=makeDb();await syncCorrection(pending,{db:draft,fb});job=draft.rows.get('correcoesCDC/key');const oldRevision=job.revisao;job.estado='enviado';job.envioConfirmado=true;job.enviadoEm=1;job.itens=['rgFrente'];draft.rows.set('correcoesCDC/key/documentos/rgFrente',{revisao:job.revisao,acao:'excluir'});
+await receiveCorrections(pending,{db:draft,fb});assert.equal(draft.rows.has('simulacoes/sim/documentos/rgFrente'),false);assert.equal(draft.rows.get('correcoesCDC/key').estado,'recebido');assert.equal(draft.rows.get('consultasCDC/key').status,'Em análise');
+console.log('PASS explicitly submitted removal deletes the attachment and invalidates its review');

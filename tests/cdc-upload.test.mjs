@@ -17,7 +17,8 @@ try{
  }
  await prepareDocument(file('jpg',[255,216,255],5000000));
  assert.equal(decoded,5);
- await assert.rejects(()=>prepareDocument(file('pdf',[37,80,68,70,45],700001)),/PDF.*700 KB/);
+ assert.equal((await prepareDocument(file('pdf',[37,80,68,70,45],1400000))).dataUrl.length,1866696);
+ await assert.rejects(()=>prepareDocument(file('pdf',[37,80,68,70,45],1400001)),/PDF.*1.400 KB/);
  await assert.rejects(()=>prepareDocument(file('jpg',[255,216,255],20000001)),/20 MB/);
  await assert.rejects(()=>prepareDocument(file('jpg',[60,115,118,103])),/Formato/);
  await assert.rejects(()=>prepareDocument(file('jpg',[])),/vazio/);
@@ -25,3 +26,4 @@ try{
  await assert.rejects(()=>prepareDocument(file('png',[137,80,78,71,13,10,26,10])),/abrir esta foto/);
  console.log('PASS: formats, empty MIME, uppercase names, normalized output, oversize PDFs, invalid files and decode failures');
 }finally{Object.assign(globalThis,saved);}
+

@@ -1,4 +1,5 @@
-import {prepareDocument,DOCUMENT_ACCEPT} from './cdc-upload.mjs?v=20261125-formatos-v17';
+import {readDocument,readDocuments,setDocument,saveDocument,deleteDocument,MAX_DATA_URL} from './cdc-document-storage.mjs?v=20261218-1400';
+import {prepareDocument,DOCUMENT_ACCEPT} from './cdc-upload.mjs?v=20261218-1400';
 const groups={rgFrente:'Identidade: RG, CIN ou CNH',cpfFrente:'CPF',comprovanteResidencia:'Comprovante de residência',comprovanteRenda:'Comprovante de renda'};
 const slotOk=k=>/^(rgFrente|cpfFrente|comprovanteResidencia|comprovanteRenda)(__[2-5])?$/.test(k)||k==='rgVerso';
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -8,7 +9,8 @@ export async function syncCorrection(sim,{db,fb}){
  if(!sim.consultaStatusId||!pending(sim))return;
  const simRef=db.collection('simulacoes').doc(sim.id),ref=refFor(db,sim.consultaStatusId);
  const docs=await simRef.collection('documentos').get();
- const originals=Object.fromEntries(await Promise.all(docs.docs.filter(d=>slotOk(d.id)).map(async d=>[d.id,await digest(d.data().dataUrl||'')])));
+ const hydrated=await readDocuments(docs);
+ const originals=Object.fromEntries(await Promise.all(Object.entries(hydrated).filter(([k])=>slotOk(k)).map(async ([k,d])=>[k,await digest(d.dataUrl||'')])));
  const names=Object.fromEntries(docs.docs.filter(d=>slotOk(d.id)).map(d=>[d.id,String(d.data().nome||'').slice(0,160)]));
  const slots=[...new Set([...Object.keys(originals),...Object.keys(groups)])].sort();
  const fingerprint=await digest(JSON.stringify({originals,cpf:sim.dadosCliente?.cpf,analysis:sim.analiseCdc?.avaliadoEm||0}));
@@ -37,24 +39,22 @@ export async function receiveCorrections(sim,{db,fb}){
   if(signed?.data()?.aceite)throw Error('A assinatura já foi recebida. Os documentos foram preservados.');
   const changes=[];
   for(const item of items){
-   const source=await tx.get(item.ref),target=simRef.collection('documentos').doc(item.id),old=await tx.get(target),data=source.data();
+   const source=await tx.get(item.ref),target=simRef.collection('documentos').doc(item.id),old=await tx.get(target),data=await readDocument(item.ref,tx,source);
    if(!task.slots.includes(item.id)||data.revisao!==task.revisao||!['excluir','substituir'].includes(data.acao))throw Error('Correção inválida.');
-   const fingerprint=old.exists?await digest(old.data().dataUrl||''):null;
+   const fingerprint=old.exists?await digest((await readDocument(target,tx,old)).dataUrl||''):null;
    if(fingerprint!==(task.originals[item.id]||null))throw Error('Um anexo foi alterado no painel durante a correção. Confira antes de receber o reenvio.');
-   if(data.acao==='substituir'&&(!['application/pdf','image/jpeg'].includes(data.tipo)||typeof data.dataUrl!=='string'||data.dataUrl.length>950000))throw Error('Arquivo de correção inválido.');
+   if(data.acao==='substituir'&&(!['application/pdf','image/jpeg'].includes(data.tipo)||typeof data.dataUrl!=='string'||data.dataUrl.length>MAX_DATA_URL))throw Error('Arquivo de correção inválido.');
    changes.push({target,slot:item.id,data});
   }
-  // A removal-only draft is not a document resubmission. Preserve originals and
-  // reopen with a fresh revision so abandoned staged changes cannot be applied.
-  if(!changes.some(change=>change.data.acao==='substituir')){
-   const {itens,enviadoEm,recebidoEm,...open}=job.data();
-   tx.set(ref,{...open,estado:'aberto',revisao:crypto.randomUUID()});
-   return;
+  // Legacy removal-only drafts were previously marked sent without a submit.
+  if(!changes.some(change=>change.data.acao==='substituir')&&job.data().envioConfirmado!==true){
+    const {itens,enviadoEm,recebidoEm,...open}=job.data();
+    tx.set(ref,{...open,estado:'aberto',revisao:crypto.randomUUID()});return;
   }
   const readings={...current.analiseDocumentos},sent=new Set(current.documentosEnviados||[]);
   for(const {target,slot,data}of changes){
    delete readings[slot];
-   if(data.acao==='excluir'){tx.delete(target);sent.delete(slot);}else{tx.set(target,{nome:data.nome,tipo:data.tipo,dataUrl:data.dataUrl,categoria:slot.split('__')[0],origemCorrecao:task.revisao});sent.add(slot);}
+   if(data.acao==='excluir'){deleteDocument(tx,target);sent.delete(slot);}else{setDocument(tx,target,{nome:data.nome,tipo:data.tipo,dataUrl:data.dataUrl,categoria:slot.split('__')[0],origemCorrecao:task.revisao});sent.add(slot);}
   }
   const analysis={...current.analiseCdc,questionario:{...current.analiseCdc?.questionario,documentosConferidos:false},conferencias:{},observacoes:'O cliente corrigiu os documentos. Confira os novos anexos e analise novamente.'};
   delete analysis.resultado;delete analysis.decisao;delete analysis.snapshot;
@@ -86,25 +86,30 @@ export async function mountCorrections(root,key,{db,fb}){
   const row=document.createElement('div'),label=document.createElement('p'),file=document.createElement('input'),remove=document.createElement('button'),undo=document.createElement('button'),state=document.createElement('p');
   label.textContent=(task.names?.[slot]?task.names[slot]+' • ':'')+(slot==='rgVerso'?'Identidade: verso':groups[slot.split('__')[0]])+(slot.includes('__')?' • anexo '+slot.split('__')[1]:'');
   file.type='file';file.accept=DOCUMENT_ACCEPT;file.setAttribute('aria-label','Substituir '+label.textContent);
-  remove.type=undo.type='button';remove.className=undo.className='btn btn-outline';remove.textContent='Excluir documento';undo.textContent='Desfazer alteração';remove.hidden=!task.originals[slot];undo.hidden=true;
-  file.onchange=()=>{if(file.files[0]){changes.set(slot,{file:file.files[0]});state.textContent='Novo arquivo: '+file.files[0].name;undo.hidden=false;}else{changes.delete(slot);state.textContent='';undo.hidden=true;}};
-  remove.onclick=()=>{changes.set(slot,{acao:'excluir'});file.value='';state.textContent='Marcado para exclusão. Escolha o arquivo correto acima para substituir.';undo.hidden=false;};
-  undo.onclick=()=>{changes.delete(slot);file.value='';state.textContent='';undo.hidden=true;};
+  remove.type=undo.type='button';remove.className=undo.className='btn btn-outline';remove.textContent='Apagar arquivo';undo.textContent='Desfazer alteração';remove.hidden=!task.originals[slot];undo.hidden=true;
+  file.onchange=()=>{if(file.files[0]){changes.set(slot,{file:file.files[0]});state.textContent='Novo arquivo: '+file.files[0].name;undo.hidden=false;remove.hidden=false;}else{changes.delete(slot);state.textContent='';undo.hidden=true;remove.hidden=!task.originals[slot];}};
+  remove.onclick=()=>{file.value='';if(task.originals[slot]){changes.set(slot,{acao:'excluir'});state.textContent='Arquivo marcado para exclusão. Envie para reanálise para confirmar.';undo.hidden=false;}else{changes.delete(slot);state.textContent='';remove.hidden=true;undo.hidden=true;}};
+  undo.onclick=()=>{changes.delete(slot);file.value='';state.textContent='';undo.hidden=true;remove.hidden=!task.originals[slot];};
   row.append(label,file,remove,undo,state);section.append(row);controls.push(file,remove,undo);
  }
  section.append(submit,message);root.append(section);
  submit.onclick=async()=>{
   if(sending)return;
-  if(![...changes.values()].some(change=>change.file)){message.textContent='Anexe pelo menos um documento corrigido antes de enviar.';return;}
+  if(!changes.size){message.textContent='Adicione ou apague um arquivo antes de enviar para reanálise.';return;}
   sending=true;
   controls.forEach(e=>e.disabled=true);submit.disabled=true;message.textContent='Enviando correções…';
   try{
    const prepared=[];
    for(const [slot,change]of changes){let data={revisao:task.revisao,acao:'excluir'};if(change.file){const file=await prepareDocument(change.file);data={...data,...file,nome:String(file.nome).replace(/[<>"'`&]/g,'').slice(0,160),acao:'substituir'};}prepared.push([slot,data]);}
-   // One atomic commit prevents partially sent corrections or leftovers from retries.
-   const batch=db.batch();for(const [slot,data]of prepared)batch.set(ref.collection('documentos').doc(slot),data);
-   batch.update(ref,{estado:'enviado',itens:prepared.map(([slot])=>slot),enviadoEm:fb.firestore.FieldValue.serverTimestamp()});await batch.commit();
+   // Stage each file separately to stay below the batch size limit. Only the
+   // explicit final transition makes this revision available for reanalysis.
+   for(const [slot,data]of prepared){
+     const target=ref.collection('documentos').doc(slot);
+     if(data.acao==='excluir')await target.set(data);else await saveDocument(db,target,data);
+   }
+   await ref.update({estado:'enviado',envioConfirmado:true,itens:prepared.map(([slot])=>slot),enviadoEm:fb.firestore.FieldValue.serverTimestamp()});
    section.replaceChildren();const ok=document.createElement('h3'),text=document.createElement('p');ok.textContent='Documentos enviados para reanálise';text.textContent='Aguarde a conferência da Crediti.';section.append(ok,text);
   }catch(error){sending=false;message.textContent=error.code==='permission-denied'?'Esta correção não está mais disponível. Consulte a proposta novamente.':error.message;controls.forEach(e=>e.disabled=false);submit.disabled=false;}
  };
 }
+

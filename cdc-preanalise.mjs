@@ -1,7 +1,8 @@
+import {readDocument,readDocuments,setDocument,saveDocument,deleteDocument,MAX_DATA_URL} from './cdc-document-storage.mjs?v=20261218-1400';
 import {customerFields,collectCustomerData,validateCustomerData} from './cdc-customer-data.mjs?v=20261216-cadastro';
-import {DOCUMENT_ACCEPT,DOCUMENT_HINT,prepareDocument} from './cdc-upload.mjs?v=20261125-formatos-v17';
+import {DOCUMENT_ACCEPT,DOCUMENT_HINT,prepareDocument} from './cdc-upload.mjs?v=20261218-1400';
 // Remote intake is separate from contracts. Public input never approves credit.
-import {newCode,statusKey,statusRecord,showReceipt} from './cdc-status.mjs?v=20261120-docs2meses';
+import {newCode,statusKey,statusRecord,showReceipt} from './cdc-status.mjs?v=20261218-1400';
 export const TTL_MS=24*60*60*1000;
 export const GROUPS=[['rgFrente','Identidade: RG, CIN ou CNH, frente e verso'],['cpfFrente','CPF, se não constar na identidade'],['comprovanteResidencia','Comprovante de residência recente'],['comprovanteRenda','Renda: 3 contracheques/holerites, extrato de pagamento do INSS ou extrato/comprovante bancário dos últimos 60 dias. Comprovante Pix não é aceito']];
 export const WARNING='A nova parcela pode usar até 15% do que sobra da renda após os gastos e as parcelas atuais. Depois da nova parcela, devem restar pelo menos R$ 600,00 por mês. Empréstimo mínimo: R$ 300,00. Sujeito à análise.';
@@ -77,11 +78,11 @@ export async function receiveSubmission(s,{db}){
   if(cadastro&&digits(cadastro.cpf)!==digits(r.cpf))throw Error('CPF do cadastro não corresponde à ficha.');
   if(!Array.isArray(r.arquivos)||r.arquivos.length>20||r.arquivos.some(k=>!/^(rgFrente|cpfFrente|comprovanteResidencia|comprovanteRenda)(__[2-5])?$/.test(k)))throw Error('Lista de anexos inválida.');
   for(const key of r.arquivos){
-    const file=(await ref.collection('documentos').doc(key).get()).data();
-    if(!file||typeof file.dataUrl!=='string'||file.dataUrl.length>950000)throw Error('Anexo ausente ou inválido.');
+    const file=await readDocument(ref.collection('documentos').doc(key));
+    if(!file||typeof file.dataUrl!=='string'||file.dataUrl.length>MAX_DATA_URL)throw Error('Anexo ausente ou inválido.');
     const target=db.collection('simulacoes').doc(s.id).collection('documentos').doc(key);
     // Idempotent copies: never replace an existing administrative document.
-    await db.runTransaction(async tx=>{const old=await tx.get(target);if(old.exists&&old.data().origemPreanalise!==s.linkPreanalise)throw Error('Há um documento interno no mesmo espaço. Confira a ficha.');if(!old.exists)tx.set(target,{nome:clean(file.nome),tipo:file.tipo,dataUrl:file.dataUrl,categoria:key.split('__')[0],origemPreanalise:s.linkPreanalise});});
+    await db.runTransaction(async tx=>{const old=await tx.get(target);if(old.exists&&old.data().origemPreanalise!==s.linkPreanalise)throw Error('Há um documento interno no mesmo espaço. Confira a ficha.');if(!old.exists)setDocument(tx,target,{nome:clean(file.nome),tipo:file.tipo,dataUrl:file.dataUrl,categoria:key.split('__')[0],origemPreanalise:s.linkPreanalise});});
   }
   const simRef=db.collection('simulacoes').doc(s.id);
   await db.runTransaction(async tx=>{
@@ -119,8 +120,29 @@ export async function mountCustomer(root,token,{db,fb,logo}){
   const tick=()=>{if(!clock.isConnected||done)return;const left=Math.max(0,Math.ceil((expires-Date.now())/1000));clock.textContent='Tempo restante: '+String(Math.floor(left/3600)).padStart(2,'0')+':'+String(Math.floor(left%3600/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');if(!left){done=true;closed();return;}setTimeout(tick,1000);};tick();
   const income=()=>{const r=amount(fields('renda').value),d=amount(fields('outrasParcelas').value),g=amount(fields('despesas').value),sobra=r-g-d;root.querySelector('[data-income]').textContent=r>0&&Number.isFinite(d)&&Number.isFinite(g)?'Após gastos e parcelas atuais, sobram '+money(sobra)+'. Limite para a nova parcela: '+money(Math.max(0,Math.min(Math.floor(sobra*100*0.15)/100,sobra-600)))+'. Após a parcela solicitada, restariam '+money(sobra-s.parcela)+'. É necessário manter R$ 600,00 por mês. Empréstimo mínimo: R$ 300,00.':'';};
   for(const k of ['renda','despesas','outrasParcelas']){fields(k).oninput=income;fields(k).onblur=()=>{const n=amount(fields(k).value);if(Number.isFinite(n))fields(k).value=n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});income();};}
-  for(const [k] of GROUPS)root.querySelector('[data-files="'+k+'"]').onchange=e=>{const files=Array.from(e.target.files);root.querySelector('[data-file-label="'+k+'"]').textContent=files.length+'/5: '+files.map(f=>f.name).join('; ');};
-  form.onsubmit=async e=>{e.preventDefault();if(busy||done)return;busy=true;const submit=form.querySelector('button');submit.disabled=true;msg.textContent='Conferindo e enviando seus documentos…';
+  const selected=new Map(GROUPS.map(([key])=>[key,[]]));
+  for(const [key] of GROUPS){
+    const input=root.querySelector('[data-files="'+key+'"]'),list=root.querySelector('[data-file-label="'+key+'"]');
+    const render=()=>{
+      list.replaceChildren();
+      for(const [index,file] of selected.get(key).entries()){
+        const row=document.createElement('div'),name=document.createElement('span'),remove=document.createElement('button');
+        row.style.cssText='display:flex;align-items:center;gap:12px;margin:8px 0';
+        name.textContent=file.name;name.style.cssText='flex:1;overflow-wrap:anywhere';
+        remove.type='button';remove.className='btn btn-outline';remove.textContent='Apagar arquivo';remove.style.cssText='width:auto;padding:8px 12px';
+        remove.onclick=()=>{if(busy||done)return;selected.get(key).splice(index,1);render();};
+        row.append(name,remove);list.append(row);
+      }
+    };
+    input.onchange=()=>{
+      if(busy||done){input.value='';return;}
+      const files=[...selected.get(key),...Array.from(input.files||[])];
+      input.value='';
+      if(files.length>5){msg.textContent='Máximo de 5 arquivos por categoria. Apague um arquivo antes de adicionar outro.';return;}
+      selected.set(key,files);msg.textContent='';render();
+    };
+  }
+  form.onsubmit=async e=>{e.preventDefault();if(busy||done)return;busy=true;const submit=form.querySelector('button[type="submit"]');submit.disabled=true;msg.textContent='Conferindo e enviando seus documentos…';
     try{
       if(Date.now()>=expires)throw Error('O link expirou. Peça um novo link à Crediti.');
       const cpf=digits(fields('cpf').value);if(!validCpf(cpf)||await digest(token+cpf)!==record.cpfHash)throw Error('O CPF não corresponde ao cliente desta simulação. Confira os números.');
@@ -128,7 +150,7 @@ export async function mountCustomer(root,token,{db,fb,logo}){
       const q={cpf,telefone:digits(cadastro.telefone),email:cadastro.email,endereco:clean(cadastro.endereco,300),profissao:cadastro.profissao,cadastro,residenciaTitular:fields('residenciaTitular').value,residenciaJustificativa:fields('residenciaTitular').value==='terceiro'?clean(fields('residenciaJustificativa').value,600):'',renda:amount(cadastro.renda),despesas:amount(fields('despesas').value),outrasParcelas:amount(fields('outrasParcelas').value),restricao:fields('restricao').value,cpfNaIdentidade:false,consentimento:fields('consentimento').checked,arquivos:[]};
       validateResidence(q);validateQuestionnaire(q);if(q.telefone.length<10||q.telefone.length>13||!q.consentimento)throw Error('Complete os dados obrigatórios e confirme o envio.');
       const uploads=[];
-      for(const [key,label] of GROUPS){const files=Array.from(root.querySelector('[data-files="'+key+'"]').files||[]);if(!files.length&&key!=='cpfFrente')throw Error('Anexe: '+label);if(files.length>5)throw Error('O máximo é 5 arquivos por categoria.');for(let i=0;i<files.length;i++){const file=await prepareDocument(files[i]);const slot=key+(i?'__'+(i+1):'');q.arquivos.push(slot);uploads.push([slot,{...file,nome:clean(file.nome)}]);}}
+      for(const [key,label] of GROUPS){const files=selected.get(key);if(!files.length&&key!=='cpfFrente')throw Error('Anexe: '+label);if(files.length>5)throw Error('O máximo é 5 arquivos por categoria.');for(let i=0;i<files.length;i++){const file=await prepareDocument(files[i]);const slot=key+(i?'__'+(i+1):'');q.arquivos.push(slot);uploads.push([slot,{...file,nome:clean(file.nome)}]);}}
       // Existing intake rules require a CPF evidence slot. Reuse the identity evidence,
       // never a client assertion; the reader must find and compare the actual CPF.
       // Identical hashes are read once by the administrator's document reader.
@@ -138,7 +160,7 @@ export async function mountCustomer(root,token,{db,fb,logo}){
         });
       }
       // Each upload is bounded. Final state transition is atomic and closes access.
-      for(const [slot,file] of uploads){if(Date.now()>=expires)throw Error('O link expirou durante o envio. Peça um novo link.');await ref.collection('documentos').doc(slot).set(file);}
+      for(const [slot,file] of uploads){if(Date.now()>=expires)throw Error('O link expirou durante o envio. Peça um novo link.');await saveDocument(db,ref.collection('documentos').doc(slot),file);}
       const currentIntake=await ref.get({source:'server'});
       const currentCode=currentIntake.exists?currentIntake.data().codigoConsulta:record.codigoConsulta;
       await ref.update({estado:'enviado',resposta:q,enviadoEm:fb.firestore.FieldValue.serverTimestamp()});done=true;
@@ -146,6 +168,7 @@ export async function mountCustomer(root,token,{db,fb,logo}){
     }catch(error){msg.textContent=error.code==='permission-denied'?'Link expirado ou já utilizado. Peça um novo link à Crediti.':error.message;}finally{busy=false;submit.disabled=false;}
   };
 }
+
 
 
 

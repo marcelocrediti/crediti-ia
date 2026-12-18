@@ -1,23 +1,25 @@
+import {readDocument,readDocuments,setDocument,saveDocument,deleteDocument,MAX_DATA_URL} from './cdc-document-storage.mjs?v=20261218-1400';
+import {prepareDocument,DOCUMENT_ACCEPT,DOCUMENT_HINT} from './cdc-upload.mjs?v=20261218-1400';
 export async function removeReviewAttachment(db,id,slot,expectedDataUrl){
  const ref=db.collection('simulacoes').doc(id),docRef=ref.collection('documentos').doc(slot);
  await db.runTransaction(async tx=>{
   const snap=await tx.get(ref),attachment=await tx.get(docRef),current=snap.data();
   if(!current)throw Error('Ficha não encontrada.');
   if(current.aceite)throw Error('Os documentos de um contrato assinado não podem ser excluídos.');
-  if(!attachment.exists||attachment.data().dataUrl!==expectedDataUrl)throw Error('O anexo foi alterado. Atualize a ficha antes de excluir.');
+  if(!attachment.exists||(await readDocument(docRef,tx,attachment)).dataUrl!==expectedDataUrl)throw Error('O anexo foi alterado. Atualize a ficha antes de excluir.');
   const linkRef=current.linkAssinatura?db.collection('assinaturasCDC').doc(current.linkAssinatura):null;
   const link=linkRef?await tx.get(linkRef):null;
   if(link?.data()?.aceite)throw Error('A assinatura já foi recebida. Atualize a ficha.');
   const review={...current.analiseCdc,questionario:{...current.analiseCdc?.questionario,documentosConferidos:false},conferencias:{},observacoes:'Anexo excluído. Confira os documentos e atualize a análise.'};
   delete review.decisao;delete review.resultado;delete review.snapshot;
   const readings={...current.analiseDocumentos};delete readings[slot];
-  tx.delete(docRef);
+  deleteDocument(tx,docRef);
   tx.update(ref,{analiseCdc:review,analiseDocumentos:readings,documentosEnviados:(current.documentosEnviados||[]).filter(k=>k!==slot),linkAssinatura:null});
   if(link?.exists)tx.delete(linkRef);
  });
 }
 import {categoryEvidence,manualConfirmed} from './cdc-manual-review.mjs?v=20261120-contract-v10';
-import {needsInternalReview} from './cdc-status.mjs?v=20261120-contract-v10';
+import {needsInternalReview} from './cdc-status.mjs?v=20261218-1400';
 import {readFirestore} from './cdc-firestore-read.mjs?v=20261120-contract-v10';
 import {evaluateCredit,POLICY_VERSION,documentFindings,analysisSections,sectionsText,documentIncomeSummary,completeCpf,documentCpf} from './cdc-policy.mjs?v=20261210-pages-v5';
 import {showAttachments} from './cdc-document-viewer.mjs?v=20261120-contract-v10';
@@ -87,7 +89,7 @@ export function createReviewContext(ctx){
     loadDocumentos:id=>shared(documentReads,id,async()=>{
       const path='simulacoes/'+id+'/documentos';
       const snap=await readFirestore(ctx,path,{collection:true,label:'os anexos',reference:ctx.db.collection('simulacoes').doc(id).collection('documentos')});
-      return Object.fromEntries(snap.docs.map(doc=>[doc.id,doc.data()]));
+      return readDocuments(snap);
     })
   };
 }
@@ -146,8 +148,8 @@ export async function mountCdcReview(id,root,ctx){
   <label>Tem restrições no nome?</label><select id="rev-restricao"><option value="">Selecione</option><option value="nao">Não</option><option value="sim">Sim</option></select>
   <label for="rev-residenciaTitular">O comprovante de endereço está em nome de quem?</label><select id="rev-residenciaTitular"><option value="">Selecione</option><option value="proprio">Do próprio cliente</option><option value="terceiro">De terceiro</option></select>
   <div id="rev-residenciaBox" hidden><label for="rev-residenciaJustificativa">Justifique aqui</label><textarea id="rev-residenciaJustificativa" maxlength="600" placeholder="Informe o nome do titular, a relação com o cliente e por que o comprovante está em nome dessa pessoa.">${esc(q.residenciaJustificativa||'')}</textarea></div>
-  <h3>Documentos para análise</h3><p class="hint">Não precisa renomear os arquivos. RG, CIN ou CNH são aceitos como identidade. Até 5 anexos por categoria, em PDF, JPG ou JPEG, até 700 KB cada. Você pode enviar frente e verso ou os comprovantes mensais separados.</p>
-  ${DOCS.map(([key,label])=>`<div style="margin-bottom:18px;min-width:0"><label>${esc(label)}</label><input type="file" multiple data-doc="${key}" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:14px" accept="application/pdf,image/jpeg,.jpg,.jpeg"><div data-files="${key}" class="hint" style="overflow-wrap:anywhere"></div><button type="button" class="btn btn-outline" data-read="${key}">Ler anexos</button><div data-result="${key}" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></div>`).join('')}
+  <h3>Documentos para análise</h3><p class="hint">Não precisa renomear os arquivos. RG, CIN ou CNH são aceitos como identidade. Até 5 anexos por categoria. ${DOCUMENT_HINT} Você pode enviar frente e verso ou os comprovantes mensais separados.</p>
+  ${DOCS.map(([key,label])=>`<div style="margin-bottom:18px;min-width:0"><label>${esc(label)}</label><input type="file" multiple data-doc="${key}" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:14px" accept="${DOCUMENT_ACCEPT}"><div data-files="${key}" class="hint" style="overflow-wrap:anywhere"></div><button type="button" class="btn btn-outline" data-read="${key}">Ler anexos</button><div data-result="${key}" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></div>`).join('')}
   <label style="display:flex;gap:10px"><input id="rev-documentosConferidos" type="checkbox" style="width:auto">Conferi os documentos e os dados da ficha.</label>
   <div id="rev-history"></div>
   <button type="button" class="btn btn-gold" id="rev-save">Salvar ficha da análise</button>
@@ -241,13 +243,12 @@ export async function mountCdcReview(id,root,ctx){
       try{
         const docs=await loadDocumentos(id),keys=documentKeys(docs,key);
         if(keys.length+files.length>5)throw Error('Máximo de 5 anexos nesta categoria. Os arquivos existentes foram preservados. Remova um anexo na ficha antes de substituí-lo.');
-        if(files.some(f=>!['application/pdf','image/jpeg'].includes(f.type)||f.size>700000))throw Error('Use PDF, JPG ou JPEG de até 700 KB por arquivo.');
         const fingerprints=new Set(await Promise.all(keys.map(k=>hash(docs[k].dataUrl))));
         for(const file of files){
-          const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
+          const prepared=await prepareDocument(file),dataUrl=prepared.dataUrl;
           const fingerprint=await hash(dataUrl);if(fingerprints.has(fingerprint))continue;
           let slot=key;if(docs[slot]){let i=2;while(docs[key+'__'+i])i++;slot=key+'__'+i;}
-          await saveDocumento(id,slot,{dataUrl,tipo:file.type,nome:file.name,categoria:key});
+          await saveDocumento(id,slot,{dataUrl,tipo:prepared.tipo,nome:prepared.nome,categoria:key});
           docs[slot]={dataUrl,nome:file.name};fingerprints.add(fingerprint);
           const current=await loadSim(id);current.documentosEnviados=[...new Set([...(current.documentosEnviados||[]),slot])];
           if(current.analiseCdc){current.analiseCdc.questionario={...current.analiseCdc.questionario,documentosConferidos:false};current.analiseCdc.conferencias={};delete current.analiseCdc.decisao;delete current.analiseCdc.resultado;delete current.analiseCdc.snapshot;current.analiseCdc.observacoes='Anexos atualizados. Confirme a aprovação para avaliar os documentos atuais.';el('observacoes').value=current.analiseCdc.observacoes;}
@@ -380,6 +381,7 @@ export async function mountCdcReview(id,root,ctx){
   // Bind every action before optional/background loading. Slow history must never create inert buttons.
   void refreshHistory();void safeRefreshFiles();
 }
+
 
 
 

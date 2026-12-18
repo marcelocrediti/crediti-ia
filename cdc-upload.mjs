@@ -1,5 +1,5 @@
 export const DOCUMENT_ACCEPT='application/pdf,image/jpeg,image/png,image/gif,image/webp,image/bmp,.pdf,.jpg,.jpeg,.jif,.jfif,.png,.gif,.webp,.bmp';
-export const DOCUMENT_HINT='PDF até 700 KB. Fotos JPG, JPEG, JIF/JFIF, PNG, GIF, WebP ou BMP até 20 MB, ajustadas automaticamente para envio. GIF: somente o primeiro quadro. Até 5 anexos por categoria.';
+export const DOCUMENT_HINT='PDF até 1.400 KB. Fotos JPG, JPEG, JIF/JFIF, PNG, GIF, WebP ou BMP até 20 MB, ajustadas automaticamente para envio. GIF: somente o primeiro quadro. Até 5 anexos por categoria.';
 export function documentMime(bytes){
  const starts=a=>a.every((v,i)=>bytes[i]===v);
  const text=(a,b)=>String.fromCharCode(...bytes.slice(a,b));
@@ -39,7 +39,7 @@ async function normalizeImage(file,mime){
    ctx.drawImage(img,0,0,canvas.width,canvas.height);
    for(const quality of [0.92,0.85,0.76,0.66]){
     const output=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
-    if(output&&output.type==='image/jpeg'&&output.size<=700000)return readData(output);
+    if(output&&output.type==='image/jpeg'&&output.size<=1400000)return readData(output);
    }
   }
   throw Error('Não foi possível reduzir esta foto mantendo a leitura. Envie uma foto mais próxima do documento.');
@@ -51,10 +51,11 @@ export async function prepareDocument(file){
  const mime=documentMime(new Uint8Array(await file.slice(0,12).arrayBuffer()));
  if(!mime)throw Error('Formato não reconhecido em '+file.name+'. Use PDF, JPG, JPEG, JIF/JFIF, PNG, GIF, WebP ou BMP.');
  if(mime==='application/pdf'){
-  if(file.size>700000)throw Error('O PDF '+file.name+' excede 700 KB. Reduza o PDF antes de enviar.');
+  if(file.size>1400000)throw Error('O PDF '+file.name+' excede 1.400 KB. Reduza o PDF antes de enviar.');
   return {nome:file.name,tipo:mime,dataUrl:await readData(file.slice(0,file.size,mime))};
  }
- if(mime==='image/jpeg'&&file.size<=700000)return {nome:file.name,tipo:mime,dataUrl:await readData(file.slice(0,file.size,mime))};
+ if(mime==='image/jpeg'&&file.size<=1400000)return {nome:file.name,tipo:mime,dataUrl:await readData(file.slice(0,file.size,mime))};
  const dataUrl=await normalizeImage(file,mime);
  return {nome:String(file.name||'documento').replace(/\.[^.]+$/,'')+'.jpg',tipo:'image/jpeg',dataUrl};
 }
+
