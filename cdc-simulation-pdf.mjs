@@ -1,3 +1,4 @@
+import {drawPdfLogo} from './cdc-pdf-brand.mjs';
 // Presentation only: all amounts and dates come from the existing simulation.
 export function drawSimulationPdf(doc,s,{empresa,logo,brl,fmtDate}){
   const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight();
@@ -34,12 +35,12 @@ export function drawSimulationPdf(doc,s,{empresa,logo,brl,fmtDate}){
     doc.setDrawColor(...mid);doc.setLineWidth(1.3);doc.roundedRect(x,y,24,17,3,3,'S');doc.line(x,y+5,x+24,y+5);doc.line(x+5,y+12,x+11,y+12);
   };
   doc.setFillColor(250,252,250);doc.rect(0,0,W,H,'F');
-  try{doc.addImage(logo,'JPEG',M,32,44,44);}catch{}
-  text(empresa.nome,M+57,47,14,green,true);
+  drawPdfLogo(doc,logo,M,38);
+  text(empresa.nome,M+128,47,14,green,true);
   doc.setFont('helvetica','normal');doc.setFontSize(8);
-  const address=doc.splitTextToSize(empresa.endereco+' - CEP '+empresa.cep,C-60);
-  doc.setTextColor(...muted);doc.text(address,M+57,62);
-  text('Telefone: '+empresa.telefone,M+57,62+address.length*10,8,muted);
+  const address=doc.splitTextToSize(empresa.endereco+' - CEP '+empresa.cep,C-128);
+  doc.setTextColor(...muted);doc.text(address,M+128,62);
+  text('Telefone: '+empresa.telefone,M+128,62+address.length*10,8,muted);
   box(M,106,C,186,green,16);
   box(M+22,125,99,20,gold,6);text('CDC PESSOAL',M+32,139,9,green,true);
   text('Sua simulação',M+22,174,25,white,true);
@@ -76,3 +77,4 @@ export function drawSimulationPdf(doc,s,{empresa,logo,brl,fmtDate}){
   room(nh);box(M,y,C,nh,pale,8);doc.setFillColor(...gold);doc.rect(M,y+10,3,nh-20,'F');text('IMPORTANTE',M+15,y+18,8,green,true);doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(...muted);doc.text(lines,M+15,y+33);
   footer();return doc;
 }
+
