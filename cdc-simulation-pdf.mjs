@@ -1,4 +1,4 @@
-import {drawPdfLogo} from './cdc-pdf-brand.mjs?v=20261224-compacta';
+import {drawPdfLogo} from './cdc-pdf-brand.mjs?v=20261224-amarela';
 // Presentation only: all amounts and dates come from the existing simulation.
 export function drawSimulationPdf(doc,s,{empresa,logo,brl,fmtDate}){
   const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight();

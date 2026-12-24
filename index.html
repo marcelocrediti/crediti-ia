@@ -211,7 +211,7 @@
     .row2{grid-template-columns:1fr;gap:0;}
   }
 </style>
-<link rel="stylesheet" href="cdc-brasil.css?v=20261224-compacta">
+<link rel="stylesheet" href="cdc-brasil.css?v=20261224-amarela">
 </head>
 <body>
 <div class="wrap" id="app"></div>
@@ -1755,8 +1755,8 @@ async function gerarPDFSimulacao(id, compartilhar = false, simulacao = null){
     if(!window.jspdf){ throw new Error('Biblioteca de PDF não carregou (sem internet ou bloqueada).'); }
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({unit:'pt', format:'a4'});
-    const {drawSimulationPdf}=await import('./cdc-simulation-pdf.mjs?v=20261224-compacta');
-    const {loadPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-compacta');
+    const {drawSimulationPdf}=await import('./cdc-simulation-pdf.mjs?v=20261224-amarela');
+    const {loadPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-amarela');
     drawSimulationPdf(doc,s,{empresa:EMPRESA,logo:await loadPdfLogo(),brl,fmtDate});
     const filename = `Simulacao_CDC_Crediti_${(s.cliente||'cliente').replace(/[^\p{L}\p{N}_-]+/gu,'_')}.pdf`;
     if(compartilhar && navigator.share && navigator.canShare && typeof File !== 'undefined'){
@@ -1787,7 +1787,7 @@ async function gerarPDFSimulacaoDecimoTerceiro(s){
     const colunaValor = 360;
     let y = 40;
 
-    const {loadPdfLogo,drawPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-compacta');
+    const {loadPdfLogo,drawPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-amarela');
     doc.setFillColor(7,63,54);doc.roundedRect(margem,24,pageW-2*margem,70,10,10,'F');
     drawPdfLogo(doc,await loadPdfLogo(),margem+12,48,76);
     doc.setTextColor(255,255,255);
@@ -2707,7 +2707,7 @@ window.gerarPDF = async function(id){
     doc.text(title,50,y+17);y+=42;doc.setTextColor(...ink);
   };
   doc.setFillColor(...green);doc.roundedRect(40,30,pageW-80,78,8,8,'F');
-  const {loadPdfLogo,drawPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-compacta');
+  const {loadPdfLogo,drawPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-amarela');
   drawPdfLogo(doc,await loadPdfLogo(),58,59,78);
   doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(13);
   doc.text(EMPRESA.nome,154,57);

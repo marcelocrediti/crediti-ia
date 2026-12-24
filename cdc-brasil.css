@@ -90,3 +90,5 @@
 #app header.top img{flex:0 0 76px;}
 #app .client-hero img{margin-bottom:8px;}
 @media(max-width:600px){#app header.top img,#app .client-hero img,#app .cdc-login-logo{width:64px;height:auto;}#app header.top img{flex-basis:64px;}}
+
+#app header.top img,#app .client-hero img,#app .cdc-login-logo{background:#fdca01;padding:6px;border-radius:5px;box-sizing:content-box;}
