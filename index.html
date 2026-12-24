@@ -1756,8 +1756,8 @@ async function gerarPDFSimulacao(id, compartilhar = false, simulacao = null){
     if(!window.jspdf){ throw new Error('Biblioteca de PDF não carregou (sem internet ou bloqueada).'); }
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({unit:'pt', format:'a4'});
-    const {drawSimulationPdf}=await import('./cdc-simulation-pdf.mjs?v=20261223-logo');
-    const {loadPdfLogo}=await import('./cdc-pdf-brand.mjs');
+    const {drawSimulationPdf}=await import('./cdc-simulation-pdf.mjs?v=20261224-branca');
+    const {loadPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-branca');
     drawSimulationPdf(doc,s,{empresa:EMPRESA,logo:await loadPdfLogo(),brl,fmtDate});
     const filename = `Simulacao_CDC_Crediti_${(s.cliente||'cliente').replace(/[^\p{L}\p{N}_-]+/gu,'_')}.pdf`;
     if(compartilhar && navigator.share && navigator.canShare && typeof File !== 'undefined'){
@@ -1788,8 +1788,10 @@ async function gerarPDFSimulacaoDecimoTerceiro(s){
     const colunaValor = 360;
     let y = 40;
 
-    const {loadPdfLogo,drawPdfLogo}=await import('./cdc-pdf-brand.mjs');
-    drawPdfLogo(doc,await loadPdfLogo(),margem,38);
+    const {loadPdfLogo,drawPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-branca');
+    doc.setFillColor(7,63,54);doc.roundedRect(margem,24,pageW-2*margem,70,10,10,'F');
+    drawPdfLogo(doc,await loadPdfLogo(),margem+12,44,100);
+    doc.setTextColor(255,255,255);
     doc.setFont('helvetica','bold'); doc.setFontSize(14);
     doc.text(EMPRESA.nome,168,y+8);
     doc.setFont('helvetica','normal'); doc.setFontSize(8);
@@ -1797,6 +1799,7 @@ async function gerarPDFSimulacaoDecimoTerceiro(s){
     doc.text(address,168,y+22);
     doc.text(`Telefone: ${EMPRESA.telefone}`,168,y+22+address.length*10);
     y += 60;
+    doc.setTextColor(21,57,76);
 
     doc.setDrawColor(230,190,20); doc.setLineWidth(1.4);
     doc.line(margem, y, pageW-margem, y); y += 26;
@@ -2705,8 +2708,8 @@ window.gerarPDF = async function(id){
     doc.text(title,50,y+17);y+=42;doc.setTextColor(...ink);
   };
   doc.setFillColor(...green);doc.roundedRect(40,30,pageW-80,78,8,8,'F');
-  const {loadPdfLogo,drawPdfLogo}=await import('./cdc-pdf-brand.mjs');
-  drawPdfLogo(doc,await loadPdfLogo(),50,49);
+  const {loadPdfLogo,drawPdfLogo}=await import('./cdc-pdf-brand.mjs?v=20261224-branca');
+  drawPdfLogo(doc,await loadPdfLogo(),50,55);
   doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(13);
   doc.text(EMPRESA.nome,178,57);
   doc.setTextColor(215,234,229);doc.setFont('helvetica','normal');doc.setFontSize(8);
@@ -2935,6 +2938,7 @@ if(firebaseOk){
 </script>
 </body>
 </html>
+
 
 
 
