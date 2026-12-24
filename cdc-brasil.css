@@ -83,3 +83,10 @@
     #app .result-box{padding:15px;}
   }
 }
+
+
+/* Compact official wordmark across staff and customer screens. */
+#app header.top img,#app .client-hero img,#app .cdc-login-logo{width:76px;height:auto;aspect-ratio:1343/332;object-fit:contain;border:0;border-radius:0;box-shadow:none;background:transparent;}
+#app header.top img{flex:0 0 76px;}
+#app .client-hero img{margin-bottom:8px;}
+@media(max-width:600px){#app header.top img,#app .client-hero img,#app .cdc-login-logo{width:64px;height:auto;}#app header.top img{flex-basis:64px;}}

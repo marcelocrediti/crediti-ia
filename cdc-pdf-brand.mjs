@@ -7,6 +7,6 @@ export function loadPdfLogo(){
     .catch(error=>{logoPromise=null;throw error;});
   return logoPromise;
 }
-export function drawPdfLogo(doc,logo,x,y,width=112){
+export function drawPdfLogo(doc,logo,x,y,width=78){
   doc.addImage(logo,'PNG',x,y,width,width*332/1343,'crediti-branca-20261224','FAST');
 }
